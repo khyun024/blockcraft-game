@@ -112,6 +112,28 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
 .cannon-fire > span { grid-row: 1 / 3; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #1e2421; color: #87918c; box-shadow: inset -5px -5px #0d100f, inset 4px 4px #747d78; }
 .cannon-fire b { font-size: 11px; }
 .cannon-fire small { color: #d3dad5; font: 8px monospace; }
+.weapon-rack { position: absolute; z-index: 7; right: 176px; bottom: 18px; display: flex; gap: 5px; }
+.weapon-rack button { border: 1px solid rgba(255,255,255,.35); background: rgba(30,46,36,.82); color: #dce6df; padding: 9px 10px; font: 700 9px monospace; box-shadow: 0 3px 0 rgba(13,25,17,.55); cursor: pointer; }
+.weapon-rack button.active { border-color: #f0d273; background: #49634f; color: #fff1b9; transform: translateY(-2px); }
+.house-interior { position: absolute; z-index: 14; inset: 0; overflow: hidden; background: linear-gradient(#4f3526 0 12%, #8d6038 12% 74%, #4b3325 74%); color: #fff7d6; }
+.house-interior:before { content: ""; position: absolute; inset: 12% 0 26%; opacity: .35; background: repeating-linear-gradient(0deg, transparent 0 38px, #3b281d 39px 44px); }
+.interior-beam { position: absolute; left: 48%; top: 0; width: 18px; height: 74%; background: #3a281e; box-shadow: inset 5px 0 #6b4830; }
+.interior-window { position: absolute; top: 18%; left: 12%; width: 150px; height: 105px; padding: 9px; border: 10px solid #432e22; background: #8bc8e8; box-shadow: inset 0 0 0 3px #d3ad68; }
+.interior-window:before, .interior-window:after { content: ""; position: absolute; background: #432e22; }
+.interior-window:before { left: 50%; top: 0; width: 6px; height: 100%; }
+.interior-window:after { left: 0; top: 50%; width: 100%; height: 6px; }
+.interior-window > span { display: grid; place-items: center; width: 100%; height: 100%; font: 800 13px monospace; }
+.window-day { background: #79c8ef; color: #ffe77b; }
+.window-night { background: #101d35; color: #c7dcff; }
+.interior-bed { position: absolute; left: 11%; bottom: 17%; width: 185px; height: 54px; background: #d9d0b6; border: 8px solid #4a3023; box-shadow: 0 12px 0 #30231c; }
+.interior-bed span { display: block; width: 65px; height: 38px; background: #eee9d9; }
+.interior-chest { position: absolute; right: 11%; bottom: 16%; width: 78px; height: 64px; display: grid; place-items: center; border: 7px solid #4a3023; background: #b77a36; color: #50331f; font-size: 26px; }
+.interior-fire { position: absolute; right: 25%; bottom: 15%; color: #ffb33f; font-size: 48px; text-shadow: 0 -8px #f05230, 0 7px #3a281f; animation: dialog-arrow .7s steps(2) infinite; }
+.safe-card { position: absolute; top: 19%; left: 36%; width: min(420px, 48vw); padding: 18px 20px; border-left: 4px solid #e2c267; background: rgba(38,26,20,.72); backdrop-filter: blur(5px); }
+.safe-card small { color: #e2c267; font: 800 9px monospace; letter-spacing: 1px; }
+.safe-card h2 { margin: 6px 0; font-size: 24px; }
+.safe-card p { margin: 0; color: #dacfbf; font-size: 11px; line-height: 1.5; }
+.leave-house { position: absolute; right: 4%; top: 4%; border: 2px solid #e4cd8a; background: #3e2d23; color: #fff1c1; padding: 11px 14px; font-weight: 800; box-shadow: 0 4px 0 #241a15; cursor: pointer; }
 .house-unlock { position: absolute; z-index: 6; right: 20px; top: 78px; width: 190px; display: grid; gap: 3px; padding: 13px 15px; border: 2px solid #e7ce73; background: rgba(31,57,40,.94); color: #fff6d0; text-align: left; box-shadow: 5px 5px 0 rgba(14,30,20,.4); cursor: pointer; animation: unlock-pulse 1.8s steps(2) infinite; }
 .house-unlock span { color: #e6c965; font: 700 8px monospace; letter-spacing: 1px; text-transform: uppercase; }
 .house-unlock b { font-size: 18px; }
@@ -162,6 +184,12 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
   .time-lock { padding: 7px 8px; font-size: 9px; }
   .house-unlock { top: 68px; right: 10px; width: 164px; }
   .cannon-fire { right: 10px; bottom: 65px; min-width: 126px; }
+  .weapon-rack { right: 10px; bottom: 118px; }
+  .house-interior { overflow-y: auto; }
+  .interior-window { left: 6%; width: 100px; height: 76px; }
+  .safe-card { top: 18%; left: 38%; width: 56vw; padding: 11px; }
+  .safe-card h2 { font-size: 16px; }
+  .interior-bed { left: 6%; width: 130px; }
   .house-tutorial { inset: 3%; display: block; overflow-y: auto; padding: 22px; }
   .ghost-house { height: 145px; margin-bottom: 12px; }
   .ghost-wall { height: 82px; }
