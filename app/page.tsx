@@ -8,6 +8,10 @@ const BLOCKS = [
   { id: 3, name: "돌", color: "#87919a", side: "#626a72" },
   { id: 4, name: "나무", color: "#a8753c", side: "#765026" },
   { id: 5, name: "모래", color: "#e7cf7c", side: "#b7a15d" },
+  { id: 6, name: "석탄", color: "#454b50", side: "#24282b" },
+  { id: 7, name: "철광석", color: "#ba8a6b", side: "#6f7477" },
+  { id: 8, name: "TNT", color: "#df3f35", side: "#8d2924" },
+  { id: 9, name: "포탄", color: "#59605e", side: "#242927" },
 ];
 
 const TILE = 32;
@@ -31,6 +35,23 @@ function makeWorld() {
             world[ground + dy][x + dx] = 1;
     }
   }
+  // 깊은 지층에 동굴과 광맥을 만든다.
+  for (let y = 20; y < WORLD_H - 1; y++) {
+    for (let x = 2; x < WORLD_W - 2; x++) {
+      const cave = Math.sin(x * 0.41 + y * 0.72) + Math.sin(x * 0.13 - y * 0.37);
+      if (cave > 1.32) world[y][x] = 0;
+      else if (world[y][x] === 3 && (x * 17 + y * 31) % 29 < 3) world[y][x] = 6;
+      else if (world[y][x] === 3 && y > 23 && (x * 23 + y * 11) % 41 < 2) world[y][x] = 7;
+    }
+  }
+  for (let x = 13; x < WORLD_W - 3; x += 19) {
+    const surface = world.findIndex((row) => row[x] !== 0);
+    if (surface > 1) world[surface - 1][x] = 8;
+  }
+  for (let x = 19; x < WORLD_W - 2; x += 23) {
+    const y = 20 + ((x * 7) % 6);
+    if (world[y][x] !== 0) world[y][x] = 9;
+  }
   return world;
 }
 
@@ -45,6 +66,38 @@ export default function Home() {
   const [day, setDay] = useState(true);
   const [toast, setToast] = useState("탐험을 시작해보세요");
   const [coords, setCoords] = useState({ x: 7, y: 11 });
+  const inventoryRef = useRef<Record<number, number>>({ 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0 });
+  const [inventory, setInventory] = useState({ ...inventoryRef.current });
+  const [health, setHealth] = useState(10);
+  const [hunger, setHunger] = useState(10);
+  const [tool, setTool] = useState(0);
+  const [cannon, setCannon] = useState(false);
+  const [aimingCannon, setAimingCannon] = useState(false);
+  const [crafting, setCrafting] = useState(false);
+  const [days, setDays] = useState(1);
+  const [coins, setCoins] = useState(0);
+  const housesRef = useRef<Array<{ x: number; y: number }>>([]);
+  const [houseTutorial, setHouseTutorial] = useState(false);
+  const [placingHouse, setPlacingHouse] = useState(false);
+  const miningRef = useRef(false);
+  const [mining, setMining] = useState<{ name: string; ms: number } | null>(null);
+  const fusesRef = useRef(new Set<string>());
+  const explosionsRef = useRef<Array<{ x: number; y: number; start: number }>>([]);
+  const introOneRef = useRef<HTMLAudioElement>(null);
+  const introTwoRef = useRef<HTMLAudioElement>(null);
+  const introPlayedRef = useRef(false);
+  const [introCaption, setIntroCaption] = useState("");
+
+  const startGame = () => {
+    setStarted(true);
+    if (introPlayedRef.current) return;
+    introPlayedRef.current = true;
+    setIntroCaption("모험가여, 블록크래프트의 세계에 온 걸 환영해!");
+    introOneRef.current?.play().catch(() => {
+      introPlayedRef.current = false;
+      setIntroCaption("");
+    });
+  };
 
   const choose = (id: number) => {
     selectedRef.current = id;
@@ -55,8 +108,77 @@ export default function Home() {
   const reset = () => {
     worldRef.current = makeWorld();
     playerRef.current = { x: 7, y: 11, vx: 0, vy: 0, grounded: false };
+    inventoryRef.current = { 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0 };
+    setInventory({ ...inventoryRef.current });
+    setHealth(10);
+    setHunger(10);
+    setTool(0);
+    setCannon(false);
+    setAimingCannon(false);
+    setDays(1);
+    setCoins(0);
+    housesRef.current = [];
+    setHouseTutorial(false);
+    setPlacingHouse(false);
     setToast("새로운 세계를 만들었어요");
   };
+
+  const craft = (kind: "pick" | "meal" | "cannon") => {
+    const inv = inventoryRef.current;
+    if (kind === "cannon" && inv[3] >= 10 && !cannon) {
+      inv[3] -= 10;
+      setCannon(true);
+      setToast("대포 제작 완료! 포탄을 장전하세요");
+    } else if (kind === "pick" && inv[4] >= 3 && inv[3] >= 4) {
+      inv[4] -= 3; inv[3] -= 4;
+      setTool(1);
+      setToast("돌 곡괭이를 제작했어요!");
+    } else if (kind === "meal" && inv[1] >= 3) {
+      inv[1] -= 3;
+      setHunger(10);
+      setHealth((v) => Math.min(10, v + 2));
+      setToast("따뜻한 식사를 먹었어요");
+    } else setToast("재료가 부족해요");
+    setInventory({ ...inv });
+  };
+
+  const igniteTnt = (x: number, y: number, delay = 900) => {
+    const key = `${x},${y}`;
+    if (fusesRef.current.has(key) || worldRef.current[y]?.[x] !== 8) return;
+    fusesRef.current.add(key);
+    setToast("TNT 점화! 물러나세요!");
+    window.setTimeout(() => {
+      if (worldRef.current[y]?.[x] !== 8) return;
+      const chained: Array<{ x: number; y: number }> = [];
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        if (Math.hypot(dx, dy) > 2.4 || worldRef.current[y + dy]?.[x + dx] === undefined) continue;
+        if (worldRef.current[y + dy][x + dx] === 8 && (dx || dy)) chained.push({ x: x + dx, y: y + dy });
+        worldRef.current[y + dy][x + dx] = 0;
+      }
+      fusesRef.current.delete(key);
+      explosionsRef.current.push({ x, y, start: Date.now() });
+      if (Math.hypot(playerRef.current.x - x, playerRef.current.y - y) < 4)
+        setHealth((v) => Math.max(0, v - 4));
+      setToast(chained.length ? "쾅! TNT 연쇄 폭발!" : "쾅! TNT가 폭발했어요");
+      chained.forEach((next) => {
+        worldRef.current[next.y][next.x] = 8;
+        igniteTnt(next.x, next.y, 180);
+      });
+    }, delay);
+  };
+
+  useEffect(() => {
+    const clock = window.setInterval(() => {
+      setDay((v) => !v);
+      setDays((v) => v + 1);
+      setHunger((v) => {
+        const next = Math.max(0, v - 1);
+        if (next === 0) setHealth((hp) => Math.max(0, hp - 1));
+        return next;
+      });
+    }, 45000);
+    return () => window.clearInterval(clock);
+  }, []);
 
   const control = useCallback((key: string, down: boolean) => {
     if (down) keysRef.current.add(key);
@@ -67,8 +189,9 @@ export default function Home() {
     const down = (e: KeyboardEvent) => {
       if (["ArrowLeft", "ArrowRight", "ArrowUp", " ", "a", "d", "w"].includes(e.key)) e.preventDefault();
       keysRef.current.add(e.key.toLowerCase());
-      if (e.key >= "1" && e.key <= "5") choose(Number(e.key));
-      setStarted(true);
+      if (e.key >= "1" && e.key <= "7") choose(Number(e.key));
+      if (e.key.toLowerCase() === "e") setCrafting((v) => !v);
+      startGame();
     };
     const up = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
     window.addEventListener("keydown", down);
@@ -164,7 +287,77 @@ export default function Home() {
           ctx.fillRect(sx + 4, sy + 14, 7, 3);
           ctx.fillStyle = "rgba(0,0,0,.12)";
           ctx.fillRect(sx + 20, sy + 23, 5, 4);
+          if (id === 8) {
+            if (fusesRef.current.has(`${x},${y}`) && frame % 10 < 5) {
+              ctx.fillStyle = "#fff5cf";
+              ctx.fillRect(sx, sy, TILE, TILE);
+            }
+            ctx.fillStyle = "#f5e7cb";
+            ctx.fillRect(sx + 2, sy + 10, TILE - 4, 12);
+            ctx.fillStyle = "#a72521";
+            ctx.font = "bold 9px monospace";
+            ctx.fillText("TNT", sx + 7, sy + 19);
+          }
+          if (id === 9) {
+            ctx.fillStyle = "#171c1a";
+            ctx.beginPath();
+            ctx.arc(sx + 16, sy + 17, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#89918d";
+            ctx.beginPath();
+            ctx.arc(sx + 12, sy + 13, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
+      }
+
+      for (const house of housesRef.current) {
+        const hx = house.x * TILE - camX;
+        const hy = house.y * TILE - camY;
+        ctx.fillStyle = "#76502d";
+        ctx.fillRect(hx, hy - 58, 96, 86);
+        ctx.fillStyle = "#ad7b43";
+        for (let row = 0; row < 4; row++) ctx.fillRect(hx + 3, hy - 54 + row * 18, 90, 13);
+        ctx.fillStyle = "#4b3023";
+        ctx.beginPath();
+        ctx.moveTo(hx - 10, hy - 55);
+        ctx.lineTo(hx + 48, hy - 96);
+        ctx.lineTo(hx + 106, hy - 55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#2c1f19";
+        ctx.fillRect(hx + 37, hy - 20, 24, 48);
+        ctx.fillStyle = "#93d6dc";
+        ctx.fillRect(hx + 9, hy - 34, 18, 16);
+        ctx.fillRect(hx + 70, hy - 34, 18, 16);
+        ctx.strokeStyle = "#e8d59a";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(hx + 9, hy - 34, 18, 16);
+        ctx.strokeRect(hx + 70, hy - 34, 18, 16);
+      }
+
+      const now = Date.now();
+      explosionsRef.current = explosionsRef.current.filter((boom) => now - boom.start < 720);
+      for (const boom of explosionsRef.current) {
+        const age = (now - boom.start) / 720;
+        const bx = (boom.x + 0.5) * TILE - camX;
+        const by = (boom.y + 0.5) * TILE - camY;
+        ctx.globalAlpha = 1 - age;
+        ctx.fillStyle = age < 0.25 ? "#fff7c7" : "#ff8a2b";
+        ctx.beginPath();
+        ctx.arc(bx, by, 12 + age * 76, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffe36d";
+        ctx.lineWidth = 8 * (1 - age);
+        ctx.beginPath();
+        ctx.arc(bx, by, 25 + age * 95, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#3b342f";
+        for (let n = 0; n < 7; n++) {
+          const angle = n * 0.9;
+          ctx.fillRect(bx + Math.cos(angle) * age * 85 - 5, by + Math.sin(angle) * age * 65 - 5, 10, 10);
+        }
+        ctx.globalAlpha = 1;
       }
 
       const px = p.x * TILE - camX;
@@ -189,7 +382,7 @@ export default function Home() {
   }, [day]);
 
   const interact = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!started) setStarted(true);
+    if (!started) startGame();
     const canvas = canvasRef.current!;
     const r = canvas.getBoundingClientRect();
     const p = playerRef.current;
@@ -197,45 +390,221 @@ export default function Home() {
     const camY = Math.max(0, Math.min(WORLD_H * TILE - r.height, p.y * TILE - r.height * 0.55));
     const x = Math.floor((e.clientX - r.left + camX) / TILE);
     const y = Math.floor((e.clientY - r.top + camY) / TILE);
+    if (aimingCannon && worldRef.current[y]) {
+      if ((inventoryRef.current[9] || 0) < 1) {
+        setAimingCannon(false);
+        setToast("발사할 포탄이 없어요");
+        return;
+      }
+      inventoryRef.current[9]--;
+      setInventory({ ...inventoryRef.current });
+      setAimingCannon(false);
+      setToast("발사!");
+      window.setTimeout(() => {
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          if (Math.hypot(dx, dy) <= 1.8 && worldRef.current[y + dy]?.[x + dx] !== undefined)
+            worldRef.current[y + dy][x + dx] = 0;
+        }
+        explosionsRef.current.push({ x, y, start: Date.now() });
+        setToast("포탄 명중! 주변 블록이 파괴됐어요");
+      }, 380);
+      return;
+    }
     if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > 5 || !worldRef.current[y]) {
       setToast("너무 멀어요");
       return;
     }
-    if (worldRef.current[y][x]) {
-      worldRef.current[y][x] = 0;
-      setToast("블록을 캤어요");
+    const nearbyHouse = housesRef.current.find((h) => x >= h.x && x <= h.x + 2 && y >= h.y - 3 && y <= h.y + 1);
+    if (nearbyHouse) {
+      setHealth(10);
+      setHunger(10);
+      setToast("집에서 안전하게 쉬었어요");
+      return;
+    }
+    const mined = worldRef.current[y][x];
+    if (mined) {
+      if (mined === 8) {
+        igniteTnt(x, y);
+        return;
+        setToast("TNT 점화! 물러나세요!");
+        window.setTimeout(() => {
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+            if (Math.hypot(dx, dy) <= 2.4 && worldRef.current[y + dy]?.[x + dx] !== undefined)
+              worldRef.current[y + dy][x + dx] = 0;
+          }
+          if (Math.hypot(playerRef.current.x - x, playerRef.current.y - y) < 4) setHealth((v) => Math.max(0, v - 4));
+          setToast("쾅! TNT가 주변을 날려버렸어요");
+        }, 900);
+        return;
+      }
+      if (mined === 9) {
+        worldRef.current[y][x] = 0;
+        inventoryRef.current[9] = (inventoryRef.current[9] || 0) + 1;
+        setInventory({ ...inventoryRef.current });
+        setCoins((v) => v + 4);
+        setToast("포탄 획득 · 코인 +4");
+        return;
+      }
+      if (mined === 7 && tool === 0) {
+        setToast("철광석은 곡괭이가 필요해요");
+        return;
+      }
+      if (miningRef.current) return;
+      const hardness = [0, 260, 420, 2200, 850, 350, 2700, 3400][mined];
+      const mineTime = Math.round(tool && mined >= 3 ? hardness * 0.28 : hardness);
+      miningRef.current = true;
+      setMining({ name: BLOCKS[mined - 1].name, ms: mineTime });
+      setToast(`${BLOCKS[mined - 1].name} 채굴 중… ${tool ? "곡괭이 사용" : "맨손"}`);
+      window.setTimeout(() => {
+        if (worldRef.current[y]?.[x] === mined) {
+          worldRef.current[y][x] = 0;
+          inventoryRef.current[mined] = (inventoryRef.current[mined] || 0) + (tool && mined === 3 ? 2 : 1);
+          setInventory({ ...inventoryRef.current });
+          setCoins((v) => v + (mined >= 6 ? 3 : mined === 3 ? 2 : 1));
+          setToast(`${BLOCKS[mined - 1].name} 획득 · 코인 +${mined >= 6 ? 3 : mined === 3 ? 2 : 1}`);
+        }
+        miningRef.current = false;
+        setMining(null);
+      }, mineTime);
     } else if (Math.floor(p.x) !== x || Math.floor(p.y) !== y) {
+      if (placingHouse) {
+        const flat = [0, 1, 2].every((dx) => worldRef.current[y][x + dx] === 0 && worldRef.current[y + 1]?.[x + dx]);
+        if (!flat) {
+          setToast("집 3칸이 들어갈 평평한 땅을 선택하세요");
+          return;
+        }
+        if ((inventoryRef.current[4] || 0) < 8 || (inventoryRef.current[3] || 0) < 6) {
+          setPlacingHouse(false);
+          return setToast("집 재료가 부족해졌어요");
+        }
+        inventoryRef.current[4] -= 8;
+        inventoryRef.current[3] -= 6;
+        setInventory({ ...inventoryRef.current });
+        housesRef.current.push({ x, y });
+        setPlacingHouse(false);
+        setToast("첫 번째 집 완성! 클릭하면 휴식해요");
+        return;
+      }
+      if ((inventoryRef.current[selectedRef.current] || 0) <= 0) {
+        setToast("이 블록이 없어요");
+        return;
+      }
       worldRef.current[y][x] = selectedRef.current;
+      inventoryRef.current[selectedRef.current]--;
+      setInventory({ ...inventoryRef.current });
       setToast(`${BLOCKS[selectedRef.current - 1].name} 블록 설치`);
     }
   };
 
   return (
     <main>
+      <audio
+        ref={introOneRef}
+        src="/intro-1.mp3"
+        preload="auto"
+        onEnded={() => {
+          setIntroCaption("깊이 탐험하고, 도구를 만들고, 너만의 거점을 세워 봐.");
+          introTwoRef.current?.play();
+        }}
+      />
+      <audio ref={introTwoRef} src="/intro-2.mp3" preload="auto" onEnded={() => window.setTimeout(() => setIntroCaption(""), 1800)} />
       <header className="topbar">
         <div className="brand"><span className="brand-cube" />BLOCK<span>CRAFT</span></div>
         <div className="status">
           <span className="world-dot" /> 평화로운 세계
-          <span className="coords">X {coords.x} · Y {coords.y}</span>
+          <span className="coords">X {coords.x} · Y {coords.y} · {days}일차 · ◈ {coins}</span>
         </div>
         <div className="actions">
-          <button onClick={() => setDay(!day)} aria-label="낮과 밤 바꾸기">{day ? "☀ 낮" : "☾ 밤"}</button>
+          <span className="time-lock">{day ? "☀ 낮" : "☾ 밤"} · 자동</span>
           <button onClick={reset}>↻ 새 세계</button>
         </div>
       </header>
 
-      <section className="game-shell">
+      <section className={`game-shell ${started ? "is-started" : "is-welcome"} ${introCaption ? "intro-active" : ""}`}>
         <canvas ref={canvasRef} onPointerDown={interact} aria-label="블록크래프트 게임 화면" />
+        {introCaption && (
+          <div className="pixel-dialog" role="status">
+            <span className="portrait">⛏</span>
+            <div><small>낯선 광부</small><p>{introCaption}</p></div>
+            <i>▼</i>
+          </div>
+        )}
+        <aside className="survival">
+          <div className="meter-line"><b>생명</b><span className="hearts">{"♥".repeat(health)}<i>{"♥".repeat(10 - health)}</i></span></div>
+          <div className="meter-line"><b>허기</b><span className="hunger">{"◆".repeat(hunger)}<i>{"◆".repeat(10 - hunger)}</i></span></div>
+          <div className="quest">
+            <small>현재 목표</small>
+            <strong>{tool ? "철광석 3개를 찾아 채굴하기" : "돌 곡괭이 제작하기"}</strong>
+            <span>{tool ? `${Math.min(inventory[7] || 0, 3)} / 3` : `나무 ${Math.min(inventory[4] || 0, 3)}/3 · 돌 ${Math.min(inventory[3] || 0, 4)}/4`}</span>
+          </div>
+        </aside>
         {!started && (
           <div className="welcome">
             <span className="tiny-label">나만의 세계가 기다려요</span>
             <h1>짓고, 캐고,<br /><em>마음껏 탐험하세요.</em></h1>
             <p>무한한 블록 세계에서 상상하는 모든 것을 만들어보세요.</p>
-            <button onClick={() => setStarted(true)}>게임 시작 <b>→</b></button>
+            <button onClick={startGame}>게임 시작 <b>→</b></button>
             <small>WASD / 방향키로 이동 · 클릭으로 블록 설치 & 파괴</small>
           </div>
         )}
         <div className="toast">{toast}</div>
+        {mining && (
+          <div className="mining-box">
+            <span>{mining.name} 채굴 중</span>
+            <div><i key={`${mining.name}-${mining.ms}`} style={{ animationDuration: `${mining.ms}ms` }} /></div>
+          </div>
+        )}
+        {placingHouse && <div className="placement-hint house-hint">⌂ 집 배치 모드 · 가로 3칸의 평평한 땅을 클릭하세요</div>}
+        {aimingCannon && <div className="placement-hint cannon-hint">● 대포 조준 중 · 폭파할 지점을 클릭하세요</div>}
+        {cannon && (
+          <button className="cannon-fire" onClick={() => {
+            if ((inventory[9] || 0) < 1) return setToast("포탄을 먼저 찾아야 해요");
+            setAimingCannon(true);
+            setToast("폭파할 지점을 클릭하세요");
+          }}>
+            <span>◉</span><b>대포 발사</b><small>포탄 {inventory[9] || 0}</small>
+          </button>
+        )}
+        {!housesRef.current.length && !houseTutorial && !placingHouse && inventory[4] >= 8 && inventory[3] >= 6 && (
+          <button className="house-unlock" onClick={() => setHouseTutorial(true)}>
+            <span>새 건축 해금</span><b>⌂ 집 짓기</b><small>나무와 돌이 충분해요 →</small>
+          </button>
+        )}
+        {houseTutorial && (
+          <section className="house-tutorial">
+            <button className="tutorial-close" onClick={() => setHouseTutorial(false)}>×</button>
+            <div className="ghost-house"><span className="ghost-roof" /><span className="ghost-wall" /><span className="ghost-door" /></div>
+            <div className="tutorial-copy">
+              <small>건축 튜토리얼 · 01</small>
+              <h2>첫 번째 집을 지어보세요</h2>
+              <p>집은 밤을 안전하게 보내고 생명과 허기를 모두 회복하는 영구 거점이에요.</p>
+              <div className="materials">
+                <span><i className="mini wood" />나무 <b>{inventory[4]}/8</b></span>
+                <span><i className="mini stone" />돌 <b>{inventory[3]}/6</b></span>
+              </div>
+              <ol><li><b>1</b> 건설 시작을 누르세요</li><li><b>2</b> 가로 3칸의 평평한 땅을 고르세요</li><li><b>3</b> 투명 설계도가 실제 집으로 완성돼요</li></ol>
+              <button className="build-start" onClick={() => { setHouseTutorial(false); setPlacingHouse(true); setToast("집을 놓을 평평한 땅을 선택하세요"); }}>건설 시작 <b>→</b></button>
+            </div>
+          </section>
+        )}
+        <button className="craft-toggle" onClick={() => setCrafting(!crafting)}>▦ 제작 <kbd>E</kbd></button>
+        {crafting && (
+          <section className="craft-panel">
+            <div className="panel-head"><div><small>작업대</small><h2>생존 제작</h2></div><button onClick={() => setCrafting(false)}>×</button></div>
+            <p>모은 자원으로 도구와 보급품을 만드세요.</p>
+            <button className={tool ? "recipe done" : "recipe"} onClick={() => craft("pick")} disabled={tool > 0}>
+              <span className="recipe-icon">⛏</span><span><b>{tool ? "돌 곡괭이 제작 완료" : "돌 곡괭이"}</b><small>돌 ×4 · 나무 ×3</small></span><em>{tool ? "완료" : "제작"}</em>
+            </button>
+            <button className="recipe" onClick={() => craft("meal")}>
+              <span className="recipe-icon">♨</span><span><b>따뜻한 식사</b><small>잔디 ×3 · 허기와 생명 회복</small></span><em>제작</em>
+            </button>
+            <button className={cannon ? "recipe done" : "recipe"} onClick={() => craft("cannon")} disabled={cannon}>
+              <span className="recipe-icon">◉</span><span><b>{cannon ? "대포 제작 완료" : "돌 대포"}</b><small>돌 ×10 · 포탄을 발사해 원거리 폭파</small></span><em>{cannon ? "완료" : "제작"}</em>
+            </button>
+            <div className="danger-note"><b>폭발물 주의</b><span>지상에는 TNT, 깊은 지층에는 포탄이 흩어져 있어요. TNT를 건드리면 0.9초 뒤 폭발합니다.</span></div>
+            <div className="depth-note"><b>깊이 안내</b><span>Y 20 아래에서 석탄, Y 23 아래에서 철광석을 찾을 수 있어요.</span></div>
+          </section>
+        )}
         <div className="mobile-controls">
           <button onPointerDown={() => control("a", true)} onPointerUp={() => control("a", false)}>←</button>
           <button onPointerDown={() => control("w", true)} onPointerUp={() => control("w", false)}>↑</button>
@@ -245,13 +614,14 @@ export default function Home() {
 
       <nav className="hotbar" aria-label="블록 선택">
         <div className="tip"><kbd>1—5</kbd><span>블록 선택</span></div>
-        {BLOCKS.map((block) => (
+        {BLOCKS.filter((block) => block.id <= 7).map((block) => (
           <button key={block.id} className={selected === block.id ? "selected" : ""} onClick={() => choose(block.id)} aria-label={`${block.name} 선택`}>
-            <span className="number">{block.id}</span>
-            <span className="block" style={{ "--top": block.color, "--side": block.side } as React.CSSProperties} />
-            <span className="block-name">{block.name}</span>
+          <span className="number">{block.id}</span>
+          <span className="block" style={{ "--top": block.color, "--side": block.side } as React.CSSProperties} />
+          <span className="block-name">{block.name} <b>{inventory[block.id] || 0}</b></span>
           </button>
         ))}
+        <div className="ammo-count"><span>●</span><b>{inventory[9] || 0}</b><small>포탄</small></div>
         <div className="tip right"><kbd>클릭</kbd><span>캐기 / 설치</span></div>
       </nav>
     </main>
