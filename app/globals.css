@@ -134,6 +134,13 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
 .safe-card h2 { margin: 6px 0; font-size: 24px; }
 .safe-card p { margin: 0; color: #dacfbf; font-size: 11px; line-height: 1.5; }
 .leave-house { position: absolute; right: 4%; top: 4%; border: 2px solid #e4cd8a; background: #3e2d23; color: #fff1c1; padding: 11px 14px; font-weight: 800; box-shadow: 0 4px 0 #241a15; cursor: pointer; }
+.game-over { position: absolute; z-index: 20; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; background: rgba(19,12,12,.88); color: #f7ead8; backdrop-filter: grayscale(1) blur(4px); animation: dialog-pop .25s steps(3); }
+.game-over > span { font-size: 68px; color: #c95548; text-shadow: 5px 5px 0 #4e211e; }
+.game-over > small { margin-top: 8px; color: #d87568; font: 800 10px monospace; letter-spacing: 2px; text-transform: uppercase; }
+.game-over h2 { margin: 7px 0; font-size: clamp(32px, 5vw, 56px); letter-spacing: -2px; }
+.game-over p { margin: 0 0 20px; color: #cbbcaf; font: 11px monospace; }
+.game-over button { border: 2px solid #e3be76; background: #73372f; color: #fff0c9; padding: 13px 17px; font-weight: 900; box-shadow: 0 5px 0 #3f1d1a; cursor: pointer; }
+.game-over button b { margin-left: 22px; }
 .house-unlock { position: absolute; z-index: 6; right: 20px; top: 78px; width: 190px; display: grid; gap: 3px; padding: 13px 15px; border: 2px solid #e7ce73; background: rgba(31,57,40,.94); color: #fff6d0; text-align: left; box-shadow: 5px 5px 0 rgba(14,30,20,.4); cursor: pointer; animation: unlock-pulse 1.8s steps(2) infinite; }
 .house-unlock span { color: #e6c965; font: 700 8px monospace; letter-spacing: 1px; text-transform: uppercase; }
 .house-unlock b { font-size: 18px; }

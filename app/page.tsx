@@ -84,6 +84,7 @@ export default function Home() {
   const lastZombieHitRef = useRef(0);
   const [zombieCount, setZombieCount] = useState(0);
   const [insideHouse, setInsideHouse] = useState(false);
+  const [gameOver, setGameOver] = useState(false);
   const [houseTutorial, setHouseTutorial] = useState(false);
   const [placingHouse, setPlacingHouse] = useState(false);
   const miningRef = useRef(false);
@@ -130,6 +131,7 @@ export default function Home() {
     zombiesRef.current = [];
     setZombieCount(0);
     setInsideHouse(false);
+    setGameOver(false);
     setHouseTutorial(false);
     setPlacingHouse(false);
     setToast("새로운 세계를 만들었어요");
@@ -209,7 +211,7 @@ export default function Home() {
       return;
     }
     const spawn = () => {
-      if (insideHouse || zombiesRef.current.length >= 7) return;
+      if (insideHouse || gameOver || zombiesRef.current.length >= 7) return;
       const p = playerRef.current;
       const zx = Math.max(2, Math.min(WORLD_W - 3, Math.floor(p.x + (Math.random() > 0.5 ? 8 : -8))));
       let ground = 17;
@@ -221,7 +223,7 @@ export default function Home() {
     spawn();
     const spawner = window.setInterval(spawn, 6500);
     return () => window.clearInterval(spawner);
-  }, [day, insideHouse]);
+  }, [day, insideHouse, gameOver]);
 
   const control = useCallback((key: string, down: boolean) => {
     if (down) keysRef.current.add(key);
@@ -359,7 +361,7 @@ export default function Home() {
         }
       }
 
-      if (!day && !insideHouse) {
+      if (!day && !insideHouse && !gameOver) {
         for (const zombie of zombiesRef.current) {
           const direction = Math.sign(p.x - zombie.x);
           zombie.x += direction * 0.018;
@@ -371,8 +373,10 @@ export default function Home() {
           zombie.y += (zombieGround - 1 - zombie.y) * 0.18;
           if (Math.hypot(zombie.x - p.x, zombie.y - p.y) < 1.15 && Date.now() - lastZombieHitRef.current > 1200) {
             lastZombieHitRef.current = Date.now();
-            setHealth((v) => Math.max(0, v - 1));
-            setToast("좀비에게 공격받았어요!");
+            setHealth(0);
+            setGameOver(true);
+            keysRef.current.clear();
+            setToast("좀비에게 잡혔어요");
           }
           const zx = zombie.x * TILE - camX;
           const zy = zombie.y * TILE - camY;
@@ -470,9 +474,10 @@ export default function Home() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [day, weapon, insideHouse]);
+  }, [day, weapon, insideHouse, gameOver]);
 
   const interact = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (gameOver) return;
     if (!started) startGame();
     const canvas = canvasRef.current!;
     const r = canvas.getBoundingClientRect();
@@ -642,6 +647,15 @@ export default function Home() {
             <div className="interior-fire">♨</div>
             <div className="safe-card"><small>안전한 집 안</small><h2>{day ? "편안한 아침이에요" : "밖에 좀비가 돌아다녀요"}</h2><p>집 안에서는 공격받지 않고 생명과 허기가 회복됩니다.</p></div>
             <button className="leave-house" onClick={() => { setInsideHouse(false); setToast("집 밖으로 나왔어요"); }}>문 열고 나가기 →</button>
+          </section>
+        )}
+        {gameOver && (
+          <section className="game-over">
+            <span>☠</span>
+            <small>생존 실패</small>
+            <h2>좀비에게 잡혔어요</h2>
+            <p>{days}일 동안 생존 · 코인 {coins}개 수집</p>
+            <button onClick={reset}>새 세계에서 다시 시작 <b>→</b></button>
           </section>
         )}
         {introCaption && (
