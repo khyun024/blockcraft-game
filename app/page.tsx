@@ -371,11 +371,16 @@ export default function Home() {
             if (worldRef.current[gy][column]) { zombieGround = gy; break; }
           }
           zombie.y += (zombieGround - 1 - zombie.y) * 0.18;
-          if (Math.hypot(zombie.x - p.x, zombie.y - p.y) < 1.15 && Date.now() - lastZombieHitRef.current > 1200) {
+          const touchingPlayer =
+            Math.abs(zombie.x - p.x) < 1.15 &&
+            Math.abs(zombie.y - p.y) < 1.55;
+          if (touchingPlayer && !gameOver) {
             lastZombieHitRef.current = Date.now();
             setHealth(0);
             setGameOver(true);
             keysRef.current.clear();
+            p.vx = 0;
+            p.vy = 0;
             setToast("좀비에게 잡혔어요");
           }
           const zx = zombie.x * TILE - camX;
