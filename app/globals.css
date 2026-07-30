@@ -20,10 +20,12 @@ main { height: 100dvh; display: grid; grid-template-rows: 72px 1fr 104px; backgr
 .game-shell { position: relative; min-height: 0; overflow: hidden; background: #85c8ef; }
 canvas { display: block; width: 100%; height: 100%; cursor: crosshair; image-rendering: pixelated; touch-action: none; }
 .game-shell:after { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none !important; box-shadow: inset 0 0 90px rgba(24,50,36,.2); }
+.damage-flash { position: absolute; z-index: 19; inset: 0; pointer-events: none; background: rgba(255,24,24,.22); box-shadow: inset 0 0 110px 30px rgba(255,0,0,.82); animation: damage-flash .42s steps(4) forwards; }
+@keyframes damage-flash { 0% { opacity: 1; } 45% { opacity: .72; } 100% { opacity: 0; } }
 .welcome { position: absolute; left: 8%; top: 50%; transform: translateY(-50%); width: min(680px, 86vw); padding: 8px; color: #173525; text-shadow: 0 1px rgba(255,255,255,.4); z-index: 7; pointer-events: auto; }
 .tiny-label { display: inline-block; background: #f0e6bd; border: 1px solid #c0ae6e; padding: 7px 10px; border-radius: 3px; font: 700 10px monospace; letter-spacing: 1px; text-transform: uppercase; }
-h1 { font: 900 clamp(42px, 5.2vw, 68px)/1.15 Arial, sans-serif; letter-spacing: -2.5px; margin: 18px 0 22px; }
-h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; text-shadow: 4px 4px 0 #284c37; }
+h1 { font: 900 clamp(42px, 5.2vw, 68px)/1.22 Arial, sans-serif; letter-spacing: -2.5px; margin: 18px 0 22px; }
+h1 em { display: inline-block; margin-top: .12em; font-style: normal; letter-spacing: 0; line-height: 1.28; color: #f5edce; -webkit-text-stroke: 1.5px #284c37; text-shadow: 3px 3px 0 #284c37; }
 .welcome p { max-width: 430px; font-size: 16px; font-weight: 600; line-height: 1.5; }
 .welcome button { margin-top: 12px; border: 0; border-radius: 4px; background: #244f3a; color: #fffbee; padding: 15px 21px; font-weight: 800; box-shadow: 0 5px 0 #143221; cursor: pointer; }
 .welcome button:hover { background: #2f684b; transform: translateY(-1px); }
@@ -87,6 +89,15 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
 .recipe:hover { border-color: #41694d; }
 .recipe.done { opacity: .65; }
 .recipe-icon { display: grid; place-items: center; width: 40px; height: 40px; background: #d7d2c3; font-size: 22px; }
+.diamond-axe-icon { position: relative; overflow: hidden; background: linear-gradient(135deg, #c9ffff, #49cbd5); color: #f6ffff; text-shadow: 0 0 7px #fff; }
+.diamond-axe-icon b { font-size: 22px; filter: drop-shadow(0 0 4px #e8ffff); }
+.diamond-axe-icon i { position: absolute; font: 12px/1 sans-serif; animation: diamond-sparkle .7s steps(2) infinite; }
+.diamond-axe-icon i:first-child { top: 3px; right: 4px; }
+.diamond-axe-icon i:last-child { left: 4px; bottom: 4px; animation-delay: .35s; }
+@keyframes diamond-sparkle { 50% { opacity: .15; transform: scale(.65); } }
+.repeller-icon { position: relative; grid-template-rows: 13px 1fr; background: #34454a; color: #73f3a4; border: 2px solid #718086; box-shadow: inset 0 0 0 3px #202c30; }
+.repeller-icon i { font: 14px/1 monospace; color: #baffcf; }
+.repeller-icon b { font-size: 18px; color: #7e9298; text-shadow: 0 0 5px #67f49e; }
 .recipe span:nth-child(2) { display: grid; gap: 4px; }
 .recipe b { font-size: 12px; }
 .recipe small { color: #737c74; font: 9px monospace; }
@@ -106,6 +117,7 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
 .ammo-count b { font: 800 11px monospace; }
 .ammo-count small { font: 8px monospace; color: #747a74; }
 .house-hint { border-color: #a9dbbe; color: #d9ffe7; }
+.repeller-hint { border-color: #6df6a5; color: #d7ffe6; background: rgba(27,65,48,.94); }
 .cannon-hint { border-color: #f0a96a; color: #ffe0bd; background: rgba(63,45,31,.94); }
 .cannon-fire { position: absolute; z-index: 6; right: 20px; bottom: 67px; min-width: 142px; display: grid; grid-template-columns: 30px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; padding: 9px 12px; border: 2px solid #2a302d; background: #555d59; color: white; text-align: left; box-shadow: 0 4px 0 #252a27; cursor: crosshair; }
 .cannon-fire:hover { background: #69736e; transform: translateY(-1px); }
@@ -115,6 +127,9 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
 .weapon-rack { position: absolute; z-index: 7; right: 176px; bottom: 18px; display: flex; gap: 5px; }
 .weapon-rack button { border: 1px solid rgba(255,255,255,.35); background: rgba(30,46,36,.82); color: #dce6df; padding: 9px 10px; font: 700 9px monospace; box-shadow: 0 3px 0 rgba(13,25,17,.55); cursor: pointer; }
 .weapon-rack button.active { border-color: #f0d273; background: #49634f; color: #fff1b9; transform: translateY(-2px); }
+.weapon-rack button.secret { color: #fff0a6; text-shadow: 0 0 8px #ffd95c; box-shadow: 0 3px 0 rgba(13,25,17,.55), 0 0 12px rgba(255,220,91,.38); }
+.weapon-rack button.diamond { color: #bffcff; text-shadow: 0 0 8px #41dce5; border-color: rgba(91,230,236,.65); }
+.diamond-count > span { background: #36bcc8; color: #d9ffff; box-shadow: inset -5px -5px #197582, inset 4px 4px #9cffff; }
 .house-interior { position: absolute; z-index: 14; inset: 0; overflow: hidden; background: linear-gradient(#4f3526 0 12%, #8d6038 12% 74%, #4b3325 74%); color: #fff7d6; }
 .house-interior:before { content: ""; position: absolute; inset: 12% 0 26%; opacity: .35; background: repeating-linear-gradient(0deg, transparent 0 38px, #3b281d 39px 44px); }
 .interior-beam { position: absolute; left: 48%; top: 0; width: 18px; height: 74%; background: #3a281e; box-shadow: inset 5px 0 #6b4830; }
@@ -173,7 +188,7 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
   .status, .actions button:last-child, .tip, .block-name { display: none; }
   .actions button { padding: 8px 10px; }
   .welcome { left: 6%; top: 45%; }
-  h1 { font-size: clamp(36px, 12vw, 56px); line-height: 1.12; letter-spacing: -2.5px; margin-bottom: 18px; }
+  h1 { font-size: clamp(36px, 12vw, 56px); line-height: 1.24; letter-spacing: -2.5px; margin-bottom: 18px; }
   .welcome p { font-size: 13px; max-width: 330px; }
   .welcome small { max-width: 260px; line-height: 1.5; }
   .hotbar { gap: 5px; padding: 8px; }
@@ -187,7 +202,7 @@ h1 em { font-style: normal; color: #f5edce; -webkit-text-stroke: 2px #284c37; te
   .pixel-dialog p { font-size: 11px; line-height: 1.45; }
   .intro-active .survival { top: 104px; }
   .intro-active .welcome { top: 66%; }
-  .intro-active .welcome h1 { font-size: clamp(31px, 10vw, 46px); line-height: 1.14; }
+  .intro-active .welcome h1 { font-size: clamp(31px, 10vw, 46px); line-height: 1.24; }
   .time-lock { padding: 7px 8px; font-size: 9px; }
   .house-unlock { top: 68px; right: 10px; width: 164px; }
   .cannon-fire { right: 10px; bottom: 65px; min-width: 126px; }

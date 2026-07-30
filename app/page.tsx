@@ -12,11 +12,12 @@ const BLOCKS = [
   { id: 7, name: "철광석", color: "#ba8a6b", side: "#6f7477" },
   { id: 8, name: "TNT", color: "#df3f35", side: "#8d2924" },
   { id: 9, name: "포탄", color: "#59605e", side: "#242927" },
+  { id: 10, name: "다이아", color: "#56e2e8", side: "#238b9b" },
 ];
 
 const TILE = 32;
 const WORLD_W = 100;
-const WORLD_H = 28;
+const WORLD_H = 42;
 
 type Player = { x: number; y: number; vx: number; vy: number; grounded: boolean };
 
@@ -42,6 +43,7 @@ function makeWorld() {
       if (cave > 1.32) world[y][x] = 0;
       else if (world[y][x] === 3 && (x * 17 + y * 31) % 29 < 3) world[y][x] = 6;
       else if (world[y][x] === 3 && y > 23 && (x * 23 + y * 11) % 41 < 2) world[y][x] = 7;
+      else if (world[y][x] === 3 && y > 32 && (x * 29 + y * 17) % 97 < 2) world[y][x] = 10;
     }
   }
   for (let x = 13; x < WORLD_W - 3; x += 19) {
@@ -59,6 +61,7 @@ export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const worldRef = useRef(makeWorld());
   const playerRef = useRef<Player>({ x: 7, y: 11, vx: 0, vy: 0, grounded: false });
+  const cameraRef = useRef({ x: 0, y: 0 });
   const keysRef = useRef(new Set<string>());
   const selectedRef = useRef(2);
   const [selected, setSelected] = useState(2);
@@ -66,13 +69,17 @@ export default function Home() {
   const [day, setDay] = useState(true);
   const [toast, setToast] = useState("탐험을 시작해보세요");
   const [coords, setCoords] = useState({ x: 7, y: 11 });
-  const inventoryRef = useRef<Record<number, number>>({ 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0 });
+  const inventoryRef = useRef<Record<number, number>>({ 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0, 8: 0, 10: 0 });
   const [inventory, setInventory] = useState({ ...inventoryRef.current });
   const [health, setHealth] = useState(10);
+  const [damageFlash, setDamageFlash] = useState(0);
   const [hunger, setHunger] = useState(10);
   const [tool, setTool] = useState(0);
-  const [weapon, setWeapon] = useState<"hand" | "axe" | "sword">("hand");
-  const [ownedWeapons, setOwnedWeapons] = useState({ axe: false, sword: false });
+  const [weapon, setWeapon] = useState<"hand" | "axe" | "sword" | "diamondAxe" | "cross">("hand");
+  const [ownedWeapons, setOwnedWeapons] = useState({ axe: false, sword: false, diamondAxe: false });
+  const [secretCross, setSecretCross] = useState(false);
+  const secretCrossPendingRef = useRef(false);
+  const secretCrossRevealRef = useRef<{ x: number; y: number } | null>(null);
   const [cannon, setCannon] = useState(false);
   const [aimingCannon, setAimingCannon] = useState(false);
   const [crafting, setCrafting] = useState(false);
@@ -87,6 +94,8 @@ export default function Home() {
   const [gameOver, setGameOver] = useState(false);
   const [houseTutorial, setHouseTutorial] = useState(false);
   const [placingHouse, setPlacingHouse] = useState(false);
+  const [placingRepeller, setPlacingRepeller] = useState(false);
+  const repellersRef = useRef<Array<{ x: number; y: number }>>([]);
   const miningRef = useRef(false);
   const [mining, setMining] = useState<{ name: string; ms: number } | null>(null);
   const fusesRef = useRef(new Set<string>());
@@ -116,30 +125,51 @@ export default function Home() {
   const reset = () => {
     worldRef.current = makeWorld();
     playerRef.current = { x: 7, y: 11, vx: 0, vy: 0, grounded: false };
-    inventoryRef.current = { 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0 };
+    cameraRef.current = { x: 0, y: 0 };
+    inventoryRef.current = { 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0, 8: 0, 10: 0 };
     setInventory({ ...inventoryRef.current });
     setHealth(10);
+    setDamageFlash(0);
     setHunger(10);
     setTool(0);
     setWeapon("hand");
-    setOwnedWeapons({ axe: false, sword: false });
+    setOwnedWeapons({ axe: false, sword: false, diamondAxe: false });
+    setSecretCross(false);
+    secretCrossPendingRef.current = false;
+    secretCrossRevealRef.current = null;
     setCannon(false);
     setAimingCannon(false);
+    setDay(true);
     setDays(1);
     setCoins(0);
     housesRef.current = [];
     zombiesRef.current = [];
+    lastZombieHitRef.current = 0;
     setZombieCount(0);
     setInsideHouse(false);
     setGameOver(false);
     setHouseTutorial(false);
     setPlacingHouse(false);
+    setPlacingRepeller(false);
+    repellersRef.current = [];
     setToast("새로운 세계를 만들었어요");
   };
 
-  const craft = (kind: "pick" | "meal" | "cannon" | "axe" | "sword") => {
+  const craft = (kind: "pick" | "meal" | "cannon" | "axe" | "sword" | "diamondAxe" | "repeller") => {
     const inv = inventoryRef.current;
-    if (kind === "axe" && coins >= 8 && !ownedWeapons.axe) {
+    if (kind === "repeller" && (inv[3] || 0) >= 6 && (inv[7] || 0) >= 2) {
+      inv[3] -= 6;
+      inv[7] -= 2;
+      setPlacingRepeller(true);
+      setCrafting(false);
+      setToast("좀비 퇴치기를 놓을 평평한 땅을 선택하세요");
+    } else if (kind === "diamondAxe" && (inv[10] || 0) >= 5 && (inv[4] || 0) >= 2 && !ownedWeapons.diamondAxe) {
+      inv[10] -= 5;
+      inv[4] -= 2;
+      setOwnedWeapons((value) => ({ ...value, diamondAxe: true }));
+      setWeapon("diamondAxe");
+      setToast("다이아 도끼 완성! TNT를 안전하게 캘 수 있어요");
+    } else if (kind === "axe" && coins >= 8 && !ownedWeapons.axe) {
       setCoins((v) => v - 8);
       setOwnedWeapons((v) => ({ ...v, axe: true }));
       setWeapon("axe");
@@ -276,6 +306,7 @@ export default function Home() {
       const right = keys.has("d") || keys.has("arrowright");
       p.vx += (right ? 0.05 : 0) - (left ? 0.05 : 0);
       p.vx *= 0.82;
+      if (!left && !right && Math.abs(p.vx) < 0.035) p.vx = 0;
       p.vx = Math.max(-0.17, Math.min(0.17, p.vx));
       if ((keys.has("w") || keys.has("arrowup") || keys.has(" ")) && p.grounded) {
         p.vy = -0.36;
@@ -288,12 +319,7 @@ export default function Home() {
           !solid(Math.floor(nx + 0.18), Math.floor(p.y + 0.9)) &&
           !solid(Math.floor(nx + 0.82), Math.floor(p.y + 0.1)) &&
           !solid(Math.floor(nx + 0.82), Math.floor(p.y + 0.9))) p.x = nx;
-      else if (p.grounded &&
-        !solid(Math.floor(nx + 0.18), Math.floor(p.y - 0.9)) &&
-        !solid(Math.floor(nx + 0.82), Math.floor(p.y - 0.1))) {
-        p.y -= 1;
-        p.x = nx;
-      } else p.vx = 0;
+      else p.vx = 0;
 
       const ny = p.y + p.vy;
       if (!solid(Math.floor(p.x + 0.2), Math.floor(ny + 0.05)) &&
@@ -307,8 +333,19 @@ export default function Home() {
         p.vy = 0;
       }
 
-      const camX = Math.max(0, Math.min(WORLD_W * TILE - w, p.x * TILE - w * 0.45));
-      const camY = Math.max(0, Math.min(WORLD_H * TILE - h, p.y * TILE - h * 0.55));
+      const maxCamX = Math.max(0, WORLD_W * TILE - w);
+      const maxCamY = Math.max(0, WORLD_H * TILE - h);
+      const targetCamX = Math.max(0, Math.min(maxCamX, p.x * TILE - w * 0.45));
+      const targetCamY = Math.max(0, Math.min(maxCamY, p.y * TILE - h * 0.55));
+      const camera = cameraRef.current;
+      camera.x = targetCamX === 0 || targetCamX === maxCamX
+        ? targetCamX
+        : camera.x + (targetCamX - camera.x) * 0.18;
+      camera.y = targetCamY === 0 || targetCamY === maxCamY
+        ? targetCamY
+        : camera.y + (targetCamY - camera.y) * 0.18;
+      const camX = Math.round(camera.x);
+      const camY = Math.round(camera.y);
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       if (day) { grad.addColorStop(0, "#61b8ef"); grad.addColorStop(1, "#cdefff"); }
       else { grad.addColorStop(0, "#071328"); grad.addColorStop(1, "#263d64"); }
@@ -358,13 +395,30 @@ export default function Home() {
             ctx.arc(sx + 12, sy + 13, 3, 0, Math.PI * 2);
             ctx.fill();
           }
+          if (id === 10) {
+            ctx.fillStyle = "#d5ffff";
+            ctx.fillRect(sx + 7, sy + 6, 6, 6);
+            ctx.fillRect(sx + 18, sy + 17, 8, 8);
+          }
         }
       }
 
       if (!day && !insideHouse && !gameOver) {
+        let crossKills = 0;
         for (const zombie of zombiesRef.current) {
-          const direction = Math.sign(p.x - zombie.x);
-          zombie.x += direction * 0.018;
+          if (weapon === "cross" && Math.hypot(zombie.x - p.x, zombie.y - p.y) < 3) {
+            zombie.hp = 0;
+            crossKills++;
+            continue;
+          }
+          const nearbyRepeller = repellersRef.current.find((machine) =>
+            Math.hypot(machine.x - zombie.x, machine.y - zombie.y) < 9
+          );
+          const direction = nearbyRepeller
+            ? Math.sign(zombie.x - nearbyRepeller.x)
+            : Math.sign(p.x - zombie.x);
+          zombie.x += direction * (nearbyRepeller ? 0.055 : 0.018);
+          zombie.x = Math.max(1, Math.min(WORLD_W - 2, zombie.x));
           let zombieGround = WORLD_H - 1;
           const column = Math.max(0, Math.min(WORLD_W - 1, Math.floor(zombie.x)));
           for (let gy = Math.max(2, Math.floor(zombie.y)); gy < WORLD_H; gy++) {
@@ -374,14 +428,22 @@ export default function Home() {
           const touchingPlayer =
             Math.abs(zombie.x - p.x) < 1.15 &&
             Math.abs(zombie.y - p.y) < 1.55;
-          if (touchingPlayer && !gameOver) {
+          if (touchingPlayer && !gameOver && Date.now() - lastZombieHitRef.current >= 900) {
             lastZombieHitRef.current = Date.now();
-            setHealth(0);
-            setGameOver(true);
-            keysRef.current.clear();
-            p.vx = 0;
-            p.vy = 0;
-            setToast("좀비에게 잡혔어요");
+            setDamageFlash(Date.now());
+            setHealth((current) => {
+              const next = Math.max(0, current - 1);
+              if (next === 0) {
+                setGameOver(true);
+                keysRef.current.clear();
+                p.vx = 0;
+                p.vy = 0;
+                setToast("좀비에게 당했어요!");
+              } else {
+                setToast(`좀비 공격! 하트가 ${next}개 남았어요`);
+              }
+              return next;
+            });
           }
           const zx = zombie.x * TILE - camX;
           const zy = zombie.y * TILE - camY;
@@ -397,6 +459,12 @@ export default function Home() {
           ctx.fillRect(zx + 19, zy + 27, 7, 5);
           ctx.fillStyle = "#b9433d";
           ctx.fillRect(zx + 4, zy - 4, Math.max(0, zombie.hp) * 8, 3);
+        }
+        if (crossKills > 0) {
+          zombiesRef.current = zombiesRef.current.filter((zombie) => zombie.hp > 0);
+          setZombieCount(zombiesRef.current.length);
+          setCoins((value) => value + crossKills * 3);
+          setToast(`십자가의 빛! 좀비 ${crossKills}마리 소멸`);
         }
       }
 
@@ -423,6 +491,49 @@ export default function Home() {
         ctx.lineWidth = 3;
         ctx.strokeRect(hx + 9, hy - 34, 18, 16);
         ctx.strokeRect(hx + 70, hy - 34, 18, 16);
+      }
+
+      for (const machine of repellersRef.current) {
+        const machineX = machine.x * TILE - camX;
+        const machineY = machine.y * TILE - camY;
+        ctx.fillStyle = "#202b30";
+        ctx.fillRect(machineX + 3, machineY - 31, 26, 31);
+        ctx.fillStyle = "#718188";
+        ctx.fillRect(machineX + 6, machineY - 28, 20, 23);
+        ctx.fillStyle = "#34434a";
+        ctx.fillRect(machineX + 9, machineY - 25, 14, 16);
+        ctx.fillStyle = frame % 24 < 12 ? "#6df6a5" : "#e7ff89";
+        ctx.fillRect(machineX + 12, machineY - 22, 8, 8);
+        ctx.fillStyle = "#b9c7ca";
+        ctx.fillRect(machineX + 14, machineY - 43, 4, 12);
+        ctx.fillRect(machineX + 8, machineY - 46, 16, 4);
+        ctx.fillStyle = "#67f49e";
+        ctx.fillRect(machineX + 5, machineY - 7, 4, 4);
+        ctx.fillStyle = "#ffcf5a";
+        ctx.fillRect(machineX + 23, machineY - 7, 4, 4);
+        ctx.strokeStyle = "rgba(109,246,165,.35)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(machineX + 16, machineY - 14, 20 + (frame % 30), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#202d29";
+        ctx.fillRect(machineX + 2, machineY, 28, 6);
+      }
+
+      const revealedCross = secretCrossRevealRef.current;
+      if (revealedCross) {
+        const crossX = revealedCross.x * TILE - camX + TILE / 2;
+        const crossY = revealedCross.y * TILE - camY + TILE / 2;
+        const glow = 10 + Math.abs(Math.sin(frame * 0.12)) * 10;
+        ctx.save();
+        ctx.shadowColor = "#fff3a0";
+        ctx.shadowBlur = glow;
+        ctx.fillStyle = "#ffe477";
+        ctx.fillRect(crossX - 6, crossY - 44, 12, 76);
+        ctx.fillRect(crossX - 28, crossY - 24, 56, 12);
+        ctx.fillStyle = "#fff8c7";
+        ctx.fillRect(crossX - 3, crossY - 40, 5, 68);
+        ctx.restore();
       }
 
       const now = Date.now();
@@ -468,9 +579,12 @@ export default function Home() {
         ctx.rotate(-0.55);
         ctx.fillStyle = "#7a4e27";
         ctx.fillRect(-2, -2, 4, 20);
-        ctx.fillStyle = weapon === "axe" ? "#8d999f" : "#d5dde0";
-        if (weapon === "axe") ctx.fillRect(-3, -8, 13, 8);
-        else ctx.fillRect(-2, -19, 4, 20);
+        ctx.fillStyle = weapon === "diamondAxe" ? "#55e7ed" : weapon === "axe" ? "#8d999f" : weapon === "cross" ? "#ffe88c" : "#d5dde0";
+        if (weapon === "axe" || weapon === "diamondAxe") ctx.fillRect(-3, -8, 13, 8);
+        else if (weapon === "cross") {
+          ctx.fillRect(-2, -20, 5, 22);
+          ctx.fillRect(-8, -13, 17, 5);
+        } else ctx.fillRect(-2, -19, 4, 20);
         ctx.restore();
       }
 
@@ -487,8 +601,8 @@ export default function Home() {
     const canvas = canvasRef.current!;
     const r = canvas.getBoundingClientRect();
     const p = playerRef.current;
-    const camX = Math.max(0, Math.min(WORLD_W * TILE - r.width, p.x * TILE - r.width * 0.45));
-    const camY = Math.max(0, Math.min(WORLD_H * TILE - r.height, p.y * TILE - r.height * 0.55));
+    const camX = Math.round(cameraRef.current.x);
+    const camY = Math.round(cameraRef.current.y);
     const x = Math.floor((e.clientX - r.left + camX) / TILE);
     const y = Math.floor((e.clientY - r.top + camY) / TILE);
     if (aimingCannon && worldRef.current[y]) {
@@ -521,13 +635,13 @@ export default function Home() {
         setToast("맨손은 위험해요. 도끼나 검을 장착하세요");
         return;
       }
-      zombieTarget.hp -= weapon === "sword" ? 3 : 2;
+      zombieTarget.hp -= weapon === "cross" ? 999 : weapon === "sword" ? 3 : 2;
       if (zombieTarget.hp <= 0) {
         zombiesRef.current = zombiesRef.current.filter((z) => z.id !== zombieTarget.id);
         setZombieCount(zombiesRef.current.length);
         setCoins((v) => v + 3);
         setToast("좀비 처치! 코인 +3");
-      } else setToast(`${weapon === "sword" ? "철검" : "도끼"} 공격!`);
+      } else setToast(`${weapon === "sword" ? "철검" : weapon === "cross" ? "십자가" : "도끼"} 공격!`);
       return;
     }
     const nearbyHouse = housesRef.current.find((h) => x >= h.x && x <= h.x + 2 && y >= h.y - 3 && y <= h.y + 1);
@@ -541,6 +655,13 @@ export default function Home() {
     const mined = worldRef.current[y][x];
     if (mined) {
       if (mined === 8) {
+        if (weapon === "diamondAxe") {
+          worldRef.current[y][x] = 0;
+          inventoryRef.current[8] = (inventoryRef.current[8] || 0) + 1;
+          setInventory({ ...inventoryRef.current });
+          setToast("TNT를 안전하게 채굴했어요");
+          return;
+        }
         igniteTnt(x, y);
         return;
         setToast("TNT 점화! 물러나세요!");
@@ -566,9 +687,13 @@ export default function Home() {
         setToast("철광석은 곡괭이가 필요해요");
         return;
       }
+      if (mined === 10 && tool === 0) {
+        setToast("다이아는 곡괭이가 필요해요");
+        return;
+      }
       if (miningRef.current) return;
-      const hardness = [0, 260, 420, 2200, 850, 350, 2700, 3400][mined];
-      const speed = weapon === "axe" && mined === 4 ? 0.22 : tool && mined >= 3 ? 0.28 : 1;
+      const hardness = [0, 260, 420, 2200, 850, 350, 2700, 3400, 0, 0, 4600][mined];
+      const speed = (weapon === "axe" || weapon === "diamondAxe") && mined === 4 ? 0.22 : tool && mined >= 3 ? 0.28 : 1;
       const mineTime = Math.round(hardness * speed);
       miningRef.current = true;
       setMining({ name: BLOCKS[mined - 1].name, ms: mineTime });
@@ -576,6 +701,19 @@ export default function Home() {
       window.setTimeout(() => {
         if (worldRef.current[y]?.[x] === mined) {
           worldRef.current[y][x] = 0;
+          const player = playerRef.current;
+          const feetRow = Math.floor(player.y + 0.95);
+          const leftFoot = Math.floor(player.x + 0.2);
+          const rightFoot = Math.floor(player.x + 0.8);
+          if (
+            y === feetRow &&
+            (worldRef.current[y]?.[leftFoot] || worldRef.current[y]?.[rightFoot])
+          ) {
+            player.y = y - 0.95;
+            player.vx = 0;
+            player.vy = 0;
+            player.grounded = true;
+          }
           inventoryRef.current[mined] = (inventoryRef.current[mined] || 0) + (tool && mined === 3 ? 2 : 1);
           setInventory({ ...inventoryRef.current });
           setCoins((v) => v + (mined >= 6 ? 3 : mined === 3 ? 2 : 1));
@@ -585,6 +723,16 @@ export default function Home() {
         setMining(null);
       }, mineTime);
     } else if (Math.floor(p.x) !== x || Math.floor(p.y) !== y) {
+      if (placingRepeller) {
+        if (!worldRef.current[y + 1]?.[x]) {
+          setToast("좀비 퇴치기는 단단한 바닥 위에 놓아야 해요");
+          return;
+        }
+        repellersRef.current.push({ x, y });
+        setPlacingRepeller(false);
+        setToast("좀비 퇴치기 작동! 주변 좀비가 도망가요");
+        return;
+      }
       if (placingHouse) {
         const flat = [0, 1, 2].every((dx) =>
           [0, 1, 2].every((dy) => worldRef.current[y - dy]?.[x + dx] === 0) &&
@@ -614,6 +762,44 @@ export default function Home() {
       inventoryRef.current[selectedRef.current]--;
       setInventory({ ...inventoryRef.current });
       setToast(`${BLOCKS[selectedRef.current - 1].name} 블록 설치`);
+      if (selectedRef.current === 1 && !secretCross && !secretCrossPendingRef.current) {
+        const candidates = [
+          { x, y },
+          { x: x - 1, y },
+          { x: x + 1, y },
+          { x, y: y - 1 },
+          { x, y: y + 1 },
+        ];
+        const center = candidates.find((candidate) =>
+          [
+            [candidate.x, candidate.y],
+            [candidate.x - 1, candidate.y],
+            [candidate.x + 1, candidate.y],
+            [candidate.x, candidate.y - 1],
+            [candidate.x, candidate.y + 1],
+          ].every(([blockX, blockY]) => worldRef.current[blockY]?.[blockX] === 1)
+        );
+        if (center) {
+          [
+            [center.x, center.y],
+            [center.x - 1, center.y],
+            [center.x + 1, center.y],
+            [center.x, center.y - 1],
+            [center.x, center.y + 1],
+          ].forEach(([blockX, blockY]) => { worldRef.current[blockY][blockX] = 0; });
+          secretCrossPendingRef.current = true;
+          secretCrossRevealRef.current = { x: center.x, y: center.y };
+          setToast("숨겨진 빛이 모이고 있어요…");
+          window.setTimeout(() => {
+            if (!secretCrossPendingRef.current) return;
+            secretCrossPendingRef.current = false;
+            secretCrossRevealRef.current = null;
+            setSecretCross(true);
+            setWeapon("cross");
+            setToast("십자가가 나타났어요! ✝");
+          }, 2000);
+        }
+      }
     }
   };
 
@@ -643,6 +829,7 @@ export default function Home() {
 
       <section className={`game-shell ${started ? "is-started" : "is-welcome"} ${introCaption ? "intro-active" : ""}`}>
         <canvas ref={canvasRef} onPointerDown={interact} aria-label="블록크래프트 게임 화면" />
+        {damageFlash > 0 && <div key={damageFlash} className="damage-flash" aria-hidden="true" />}
         {insideHouse && (
           <section className="house-interior">
             <div className="interior-window"><span className={day ? "window-day" : "window-night"}>{day ? "☀" : `☾  좀비 ${zombieCount}`}</span></div>
@@ -696,6 +883,7 @@ export default function Home() {
           </div>
         )}
         {placingHouse && <div className="placement-hint house-hint">⌂ 집 배치 모드 · 가로 3칸의 평평한 땅을 클릭하세요</div>}
+        {placingRepeller && <div className="placement-hint repeller-hint">◉ 퇴치기 배치 모드 · 단단한 바닥 위를 클릭하세요</div>}
         {aimingCannon && <div className="placement-hint cannon-hint">● 대포 조준 중 · 폭파할 지점을 클릭하세요</div>}
         {cannon && (
           <button className="cannon-fire" onClick={() => {
@@ -706,7 +894,7 @@ export default function Home() {
             <span>◉</span><b>대포 발사</b><small>포탄 {inventory[9] || 0}</small>
           </button>
         )}
-        {!housesRef.current.length && !houseTutorial && !placingHouse && inventory[4] >= 8 && inventory[3] >= 6 && (
+        {days >= 2 && !housesRef.current.length && !houseTutorial && !placingHouse && inventory[4] >= 8 && inventory[3] >= 6 && (
           <button className="house-unlock" onClick={() => setHouseTutorial(true)}>
             <span>새 건축 해금</span><b>⌂ 집 짓기</b><small>나무와 돌이 충분해요 →</small>
           </button>
@@ -729,10 +917,12 @@ export default function Home() {
           </section>
         )}
         <button className="craft-toggle" onClick={() => setCrafting(!crafting)}>▦ 제작 <kbd>E</kbd></button>
-        {(ownedWeapons.axe || ownedWeapons.sword) && (
+        {(ownedWeapons.axe || ownedWeapons.sword || ownedWeapons.diamondAxe || secretCross) && (
           <div className="weapon-rack">
             {ownedWeapons.axe && <button className={weapon === "axe" ? "active" : ""} onClick={() => setWeapon("axe")}>🪓 도끼</button>}
             {ownedWeapons.sword && <button className={weapon === "sword" ? "active" : ""} onClick={() => setWeapon("sword")}>† 철검</button>}
+            {ownedWeapons.diamondAxe && <button className={weapon === "diamondAxe" ? "active diamond" : "diamond"} onClick={() => setWeapon("diamondAxe")}>◆ 다이아 도끼</button>}
+            {secretCross && <button className={weapon === "cross" ? "active secret" : "secret"} onClick={() => setWeapon("cross")}>✝ 십자가</button>}
           </div>
         )}
         {crafting && (
@@ -754,8 +944,14 @@ export default function Home() {
             <button className={ownedWeapons.sword ? "recipe done" : "recipe"} onClick={() => craft("sword")} disabled={ownedWeapons.sword}>
               <span className="recipe-icon">†</span><span><b>{ownedWeapons.sword ? "철검 제작 완료" : "철검"}</b><small>철광석 ×3 · 좀비를 한 번에 처치</small></span><em>{ownedWeapons.sword ? "보유" : "제작"}</em>
             </button>
+            <button className={ownedWeapons.diamondAxe ? "recipe done" : "recipe"} onClick={() => craft("diamondAxe")} disabled={ownedWeapons.diamondAxe}>
+              <span className="recipe-icon diamond-axe-icon"><i>✦</i><b>🪓</b><i>✧</i></span><span><b>{ownedWeapons.diamondAxe ? "다이아 도끼 제작 완료" : "다이아 도끼"}</b><small>다이아 ×5 · 나무 ×2 · TNT 안전 채굴</small></span><em>{ownedWeapons.diamondAxe ? "보유" : `◆ ${inventory[10] || 0}/5`}</em>
+            </button>
+            <button className="recipe" onClick={() => craft("repeller")}>
+              <span className="recipe-icon repeller-icon"><i>⌁</i><b>▣</b></span><span><b>좀비 퇴치기</b><small>돌 ×6 · 철광석 ×2 · 주변 좀비를 밀어냄</small></span><em>제작</em>
+            </button>
             <div className="danger-note"><b>폭발물 주의</b><span>지상에는 TNT, 깊은 지층에는 포탄이 흩어져 있어요. TNT를 건드리면 0.9초 뒤 폭발합니다.</span></div>
-            <div className="depth-note"><b>깊이 안내</b><span>Y 20 아래에서 석탄, Y 23 아래에서 철광석을 찾을 수 있어요.</span></div>
+            <div className="depth-note"><b>깊이 안내</b><span>Y 20 아래에는 석탄, Y 23 아래에는 철광석, Y 32 아래 깊은 지층에는 다이아가 있어요.</span></div>
           </section>
         )}
         <div className="mobile-controls">
@@ -767,13 +963,14 @@ export default function Home() {
 
       <nav className="hotbar" aria-label="블록 선택">
         <div className="tip"><kbd>1—5</kbd><span>블록 선택</span></div>
-        {BLOCKS.filter((block) => block.id <= 7).map((block) => (
+        {BLOCKS.filter((block) => block.id <= 8).map((block) => (
           <button key={block.id} className={selected === block.id ? "selected" : ""} onClick={() => choose(block.id)} aria-label={`${block.name} 선택`}>
           <span className="number">{block.id}</span>
           <span className="block" style={{ "--top": block.color, "--side": block.side } as React.CSSProperties} />
           <span className="block-name">{block.name} <b>{inventory[block.id] || 0}</b></span>
           </button>
         ))}
+        <div className="ammo-count diamond-count"><span>◆</span><b>{inventory[10] || 0}</b><small>다이아</small></div>
         <div className="ammo-count"><span>●</span><b>{inventory[9] || 0}</b><small>포탄</small></div>
         <div className="tip right"><kbd>클릭</kbd><span>캐기 / 설치</span></div>
       </nav>
