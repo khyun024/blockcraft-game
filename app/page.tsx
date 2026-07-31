@@ -13,6 +13,8 @@ const BLOCKS = [
   { id: 8, name: "TNT", color: "#df3f35", side: "#8d2924" },
   { id: 9, name: "포탄", color: "#59605e", side: "#242927" },
   { id: 10, name: "다이아", color: "#56e2e8", side: "#238b9b" },
+  { id: 11, name: "물", color: "#3b9fea", side: "#2270bd" },
+  { id: 12, name: "라바", color: "#ff7a19", side: "#d23810" },
 ];
 
 const TILE = 32;
@@ -54,16 +56,49 @@ function makeWorld() {
     const y = 20 + ((x * 7) % 6);
     if (world[y][x] !== 0) world[y][x] = 9;
   }
+  for (let y = 25; y < WORLD_H - 1; y++) {
+    for (let x = 4; x < WORLD_W - 4; x++) {
+      if (world[y][x] !== 0 || world[y + 1][x] === 0 || (x * 31 + y * 19) % 83 !== 0) continue;
+      const liquid = y >= 34 ? 12 : 11;
+      for (let dx = -2; dx <= 2; dx++) {
+        if (world[y][x + dx] === 0 && world[y + 1][x + dx] !== 0) world[y][x + dx] = liquid;
+      }
+    }
+  }
+  const makePool = (centerX: number, y: number, liquid: 11 | 12) => {
+    for (let dx = -3; dx <= 3; dx++) {
+      const x = centerX + dx;
+      world[y - 1][x] = 0;
+      world[y][x] = liquid;
+      if (world[y + 1][x] === 0) world[y + 1][x] = 3;
+    }
+  };
+  makePool(24, 27, 11);
+  makePool(52, 30, 11);
+  makePool(38, 36, 12);
+  makePool(76, 38, 12);
   return world;
+}
+
+function makeBucketPickups(world: number[][]) {
+  return [12, 47, 83].map((x) => {
+    let ground = 17;
+    for (let y = 2; y < WORLD_H; y++) {
+      if (world[y][x] !== 0) { ground = y; break; }
+    }
+    return { x, y: ground - 1 };
+  });
 }
 
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const worldRef = useRef(makeWorld());
+  const bucketPickupsRef = useRef(makeBucketPickups(worldRef.current));
   const playerRef = useRef<Player>({ x: 7, y: 11, vx: 0, vy: 0, grounded: false });
   const cameraRef = useRef({ x: 0, y: 0 });
   const keysRef = useRef(new Set<string>());
   const selectedRef = useRef(2);
+  const placedBlocksRef = useRef(new Set<string>());
   const [selected, setSelected] = useState(2);
   const [started, setStarted] = useState(false);
   const [day, setDay] = useState(true);
@@ -86,16 +121,25 @@ export default function Home() {
   const [days, setDays] = useState(1);
   const [coins, setCoins] = useState(0);
   const housesRef = useRef<Array<{ x: number; y: number }>>([]);
-  const zombiesRef = useRef<Array<{ id: number; x: number; y: number; hp: number }>>([]);
+  const zombiesRef = useRef<Array<{ id: number; x: number; y: number; hp: number; kind?: "zombie" | "red" }>>([]);
   const zombieIdRef = useRef(1);
+  const redMonsterImageRef = useRef<HTMLImageElement | null>(null);
+  const redMonsterSpawnedRef = useRef(false);
   const lastZombieHitRef = useRef(0);
+  const lastLavaHitRef = useRef(0);
   const [zombieCount, setZombieCount] = useState(0);
   const [insideHouse, setInsideHouse] = useState(false);
+  const [sleeping, setSleeping] = useState(false);
   const [gameOver, setGameOver] = useState(false);
+  const [gameOverReason, setGameOverReason] = useState<"zombie" | "lava">("zombie");
   const [houseTutorial, setHouseTutorial] = useState(false);
   const [placingHouse, setPlacingHouse] = useState(false);
+  const houseGhostRef = useRef<{ x: number; y: number } | null>(null);
   const [placingRepeller, setPlacingRepeller] = useState(false);
   const repellersRef = useRef<Array<{ x: number; y: number }>>([]);
+  const [bucketOwned, setBucketOwned] = useState(false);
+  const [bucketMode, setBucketMode] = useState(false);
+  const [bucketContent, setBucketContent] = useState<"empty" | "water" | "lava">("empty");
   const miningRef = useRef(false);
   const [mining, setMining] = useState<{ name: string; ms: number } | null>(null);
   const fusesRef = useRef(new Set<string>());
@@ -103,9 +147,27 @@ export default function Home() {
   const introOneRef = useRef<HTMLAudioElement>(null);
   const introTwoRef = useRef<HTMLAudioElement>(null);
   const introPlayedRef = useRef(false);
+  const musicContextRef = useRef<AudioContext | null>(null);
+  const musicTimerRef = useRef<number | null>(null);
+  const activeMusicRef = useRef(new Set<OscillatorNode>());
+  const [musicEnabled, setMusicEnabled] = useState(true);
   const [introCaption, setIntroCaption] = useState("");
 
+  const ensureMusicContext = () => {
+    if (!musicContextRef.current) musicContextRef.current = new AudioContext();
+    musicContextRef.current.resume().catch(() => {});
+    return musicContextRef.current;
+  };
+
+  const stopActiveMusic = () => {
+    activeMusicRef.current.forEach((oscillator) => {
+      try { oscillator.stop(); } catch {}
+    });
+    activeMusicRef.current.clear();
+  };
+
   const startGame = () => {
+    ensureMusicContext();
     setStarted(true);
     if (introPlayedRef.current) return;
     introPlayedRef.current = true;
@@ -124,11 +186,14 @@ export default function Home() {
 
   const reset = () => {
     worldRef.current = makeWorld();
+    bucketPickupsRef.current = makeBucketPickups(worldRef.current);
     playerRef.current = { x: 7, y: 11, vx: 0, vy: 0, grounded: false };
     cameraRef.current = { x: 0, y: 0 };
+    placedBlocksRef.current.clear();
     inventoryRef.current = { 1: 8, 2: 12, 3: 0, 4: 4, 5: 4, 6: 0, 7: 0, 8: 0, 10: 0 };
     setInventory({ ...inventoryRef.current });
     setHealth(10);
+    setSleeping(false);
     setDamageFlash(0);
     setHunger(10);
     setTool(0);
@@ -144,14 +209,21 @@ export default function Home() {
     setCoins(0);
     housesRef.current = [];
     zombiesRef.current = [];
+    redMonsterSpawnedRef.current = false;
     lastZombieHitRef.current = 0;
+    lastLavaHitRef.current = 0;
     setZombieCount(0);
     setInsideHouse(false);
     setGameOver(false);
+    setGameOverReason("zombie");
     setHouseTutorial(false);
     setPlacingHouse(false);
+    houseGhostRef.current = null;
     setPlacingRepeller(false);
     repellersRef.current = [];
+    setBucketOwned(false);
+    setBucketMode(false);
+    setBucketContent("empty");
     setToast("새로운 세계를 만들었어요");
   };
 
@@ -222,9 +294,63 @@ export default function Home() {
   };
 
   useEffect(() => {
+    const image = new Image();
+    image.src = "/red-block-monster.png";
+    redMonsterImageRef.current = image;
+    return () => { redMonsterImageRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    if (!started || !musicEnabled) return;
+    const context = ensureMusicContext();
+    let noteIndex = 0;
+    const peacefulNotes = [261.63, 329.63, 392, 523.25, 392, 329.63];
+    const scaryNotes = [110, 116.54, 82.41, 123.47, 77.78, 103.83];
+
+    const playNote = () => {
+      context.resume().catch(() => {});
+      const notes = day ? peacefulNotes : scaryNotes;
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const now = context.currentTime;
+      oscillator.type = day ? "sine" : noteIndex % 2 ? "sawtooth" : "triangle";
+      oscillator.frequency.setValueAtTime(notes[noteIndex % notes.length], now);
+      if (!day) oscillator.detune.setValueAtTime(noteIndex % 2 ? -14 : 11, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(day ? 0.13 : 0.105, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (day ? 0.72 : 0.58));
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      activeMusicRef.current.add(oscillator);
+      oscillator.onended = () => activeMusicRef.current.delete(oscillator);
+      oscillator.start(now);
+      oscillator.stop(now + (day ? 0.76 : 0.62));
+      noteIndex++;
+    };
+
+    playNote();
+    musicTimerRef.current = window.setInterval(playNote, day ? 820 : 650);
+    return () => {
+      if (musicTimerRef.current !== null) window.clearInterval(musicTimerRef.current);
+      musicTimerRef.current = null;
+      stopActiveMusic();
+    };
+  }, [started, day, musicEnabled]);
+
+  useEffect(() => () => {
+    if (musicTimerRef.current !== null) window.clearInterval(musicTimerRef.current);
+    stopActiveMusic();
+    musicContextRef.current?.close().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!started) return;
     const clock = window.setInterval(() => {
-      setDay((v) => !v);
-      setDays((v) => v + 1);
+      setDay((current) => {
+        const next = !current;
+        if (next) setDays((value) => value + 1);
+        return next;
+      });
       setHunger((v) => {
         const next = Math.max(0, v - 1);
         if (next === 0) setHealth((hp) => Math.max(0, hp - 1));
@@ -232,10 +358,19 @@ export default function Home() {
       });
     }, 45000);
     return () => window.clearInterval(clock);
-  }, []);
+  }, [started]);
 
   useEffect(() => {
-    if (day) {
+    if (!insideHouse || !sleeping || gameOver) return;
+    const healing = window.setInterval(() => {
+      setHealth((value) => Math.min(10, value + 1));
+      setHunger((value) => Math.min(10, value + 1));
+    }, 5000);
+    return () => window.clearInterval(healing);
+  }, [insideHouse, sleeping, gameOver]);
+
+  useEffect(() => {
+    if (!started || day) {
       zombiesRef.current = [];
       setZombieCount(0);
       return;
@@ -250,10 +385,30 @@ export default function Home() {
       setZombieCount(zombiesRef.current.length);
       setToast("어둠 속에서 좀비가 나타났어요!");
     };
+    if (days === 3 && !redMonsterSpawnedRef.current) {
+      redMonsterSpawnedRef.current = true;
+      const player = playerRef.current;
+      for (const offset of [-10, 10]) {
+        const monsterX = Math.max(2, Math.min(WORLD_W - 3, Math.floor(player.x + offset)));
+        let monsterGround = 17;
+        for (let y = 2; y < WORLD_H; y++) {
+          if (worldRef.current[y][monsterX]) { monsterGround = y; break; }
+        }
+        zombiesRef.current.push({
+          id: zombieIdRef.current++,
+          x: monsterX,
+          y: monsterGround - 1,
+          hp: 16,
+          kind: "red",
+        });
+      }
+      setZombieCount(zombiesRef.current.length);
+      setToast("3일차 밤! 붉은 블록 몬스터 두 명이 나타났어요!");
+    }
     spawn();
     const spawner = window.setInterval(spawn, 6500);
     return () => window.clearInterval(spawner);
-  }, [day, insideHouse, gameOver]);
+  }, [started, day, days, insideHouse, gameOver]);
 
   const control = useCallback((key: string, down: boolean) => {
     if (down) keysRef.current.add(key);
@@ -262,11 +417,11 @@ export default function Home() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (!started) return;
       if (["ArrowLeft", "ArrowRight", "ArrowUp", " ", "a", "d", "w"].includes(e.key)) e.preventDefault();
       keysRef.current.add(e.key.toLowerCase());
       if (e.key >= "1" && e.key <= "7") choose(Number(e.key));
       if (e.key.toLowerCase() === "e") setCrafting((v) => !v);
-      startGame();
     };
     const up = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
     window.addEventListener("keydown", down);
@@ -275,7 +430,7 @@ export default function Home() {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, []);
+  }, [started]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -286,7 +441,37 @@ export default function Home() {
     let raf = 0;
 
     const solid = (x: number, y: number) =>
-      x < 0 || x >= WORLD_W || y >= WORLD_H || (y >= 0 && worldRef.current[y]?.[x] !== 0);
+      x < 0 || x >= WORLD_W || y >= WORLD_H ||
+      (y >= 0 && worldRef.current[y]?.[x] !== 0 && worldRef.current[y]?.[x] !== 11 && worldRef.current[y]?.[x] !== 12);
+
+    const flowLiquid = (liquid: 11 | 12) => {
+      const world = worldRef.current;
+      const moved = new Set<string>();
+      const horizontalDirection = frame % 40 < 20 ? 1 : -1;
+      for (let y = WORLD_H - 2; y >= 1; y--) {
+        for (let step = 0; step < WORLD_W; step++) {
+          const x = horizontalDirection > 0 ? step : WORLD_W - 1 - step;
+          if (world[y][x] !== liquid || moved.has(`${x},${y}`)) continue;
+          if (world[y + 1]?.[x] === 0) {
+            world[y][x] = 0;
+            world[y + 1][x] = liquid;
+            moved.add(`${x},${y + 1}`);
+            continue;
+          }
+          const preferredDirection = (x + y + Math.floor(frame / 20)) % 2 === 0
+            ? horizontalDirection
+            : -horizontalDirection;
+          const directions = [preferredDirection, -preferredDirection];
+          for (const dx of directions) {
+            if (world[y]?.[x + dx] !== 0 || world[y + 1]?.[x + dx] !== 0) continue;
+            world[y][x] = 0;
+            world[y][x + dx] = liquid;
+            moved.add(`${x + dx},${y}`);
+            break;
+          }
+        }
+      }
+    };
 
     const loop = () => {
       frame++;
@@ -302,7 +487,11 @@ export default function Home() {
       const p = playerRef.current;
       const keys = keysRef.current;
 
-      const left = keys.has("a") || keys.has("arrowleft");
+      if (started && !gameOver) {
+        if (frame % 10 === 0) flowLiquid(11);
+        if (frame % 32 === 0) flowLiquid(12);
+
+        const left = keys.has("a") || keys.has("arrowleft");
       const right = keys.has("d") || keys.has("arrowright");
       p.vx += (right ? 0.05 : 0) - (left ? 0.05 : 0);
       p.vx *= 0.82;
@@ -331,6 +520,46 @@ export default function Home() {
         else p.y = Math.floor(ny + 0.05) + 1;
         p.grounded = p.vy > 0;
         p.vy = 0;
+      }
+
+      const touchingLava = [
+        worldRef.current[Math.floor(p.y + 0.15)]?.[Math.floor(p.x + 0.2)],
+        worldRef.current[Math.floor(p.y + 0.15)]?.[Math.floor(p.x + 0.8)],
+        worldRef.current[Math.floor(p.y + 0.9)]?.[Math.floor(p.x + 0.2)],
+        worldRef.current[Math.floor(p.y + 0.9)]?.[Math.floor(p.x + 0.8)],
+      ].some((block) => block === 12);
+      if (touchingLava && !gameOver && Date.now() - lastLavaHitRef.current >= 900) {
+        lastLavaHitRef.current = Date.now();
+        setDamageFlash(Date.now());
+        setHealth((current) => {
+          const next = Math.max(0, current - 1);
+          if (next === 0) {
+            setGameOverReason("lava");
+            setGameOver(true);
+            keysRef.current.clear();
+            p.vx = 0;
+            p.vy = 0;
+            setToast("라바에 빠져 쓰러졌어요!");
+          } else {
+            setToast(`라바가 뜨거워요! 하트가 ${next}개 남았어요`);
+          }
+          return next;
+        });
+      }
+
+      const nearbyBucket = bucketPickupsRef.current.findIndex((bucket) =>
+        Math.hypot(bucket.x - p.x, bucket.y - p.y) < 1.25
+      );
+      if (nearbyBucket >= 0) {
+        bucketPickupsRef.current.splice(nearbyBucket, 1);
+        setBucketOwned(true);
+        setBucketMode(true);
+        setToast("양동이를 주웠어요! 물이나 라바를 클릭해 담으세요");
+      }
+      } else {
+        p.vx = 0;
+        p.vy = 0;
+        keys.clear();
       }
 
       const maxCamX = Math.max(0, WORLD_W * TILE - w);
@@ -374,6 +603,14 @@ export default function Home() {
           ctx.fillRect(sx + 4, sy + 14, 7, 3);
           ctx.fillStyle = "rgba(0,0,0,.12)";
           ctx.fillRect(sx + 20, sy + 23, 5, 4);
+          if (id === 11 || id === 12) {
+            ctx.globalAlpha = id === 11 ? 0.72 : 0.92;
+            ctx.fillStyle = id === 11 ? "#54bfff" : frame % 24 < 12 ? "#ffb21c" : "#ff6815";
+            ctx.fillRect(sx, sy + 5, TILE + 1, TILE - 4);
+            ctx.fillStyle = id === 11 ? "#b9ecff" : "#ffe66b";
+            ctx.fillRect(sx + (frame % 12), sy + 7, 12, 3);
+            ctx.globalAlpha = 1;
+          }
           if (id === 8) {
             if (fusesRef.current.has(`${x},${y}`) && frame % 10 < 5) {
               ctx.fillStyle = "#fff5cf";
@@ -406,7 +643,7 @@ export default function Home() {
       if (!day && !insideHouse && !gameOver) {
         let crossKills = 0;
         for (const zombie of zombiesRef.current) {
-          if (weapon === "cross" && Math.hypot(zombie.x - p.x, zombie.y - p.y) < 3) {
+          if (weapon === "cross" && zombie.kind !== "red" && Math.hypot(zombie.x - p.x, zombie.y - p.y) < 3) {
             zombie.hp = 0;
             crossKills++;
             continue;
@@ -432,33 +669,47 @@ export default function Home() {
             lastZombieHitRef.current = Date.now();
             setDamageFlash(Date.now());
             setHealth((current) => {
-              const next = Math.max(0, current - 1);
+              const damage = zombie.kind === "red" ? 2 : 1;
+              const next = Math.max(0, current - damage);
               if (next === 0) {
+                setGameOverReason("zombie");
                 setGameOver(true);
                 keysRef.current.clear();
                 p.vx = 0;
                 p.vy = 0;
                 setToast("좀비에게 당했어요!");
               } else {
-                setToast(`좀비 공격! 하트가 ${next}개 남았어요`);
+                setToast(`${zombie.kind === "red" ? "붉은 몬스터 강공격!" : "좀비 공격!"} 하트가 ${next}개 남았어요`);
               }
               return next;
             });
           }
           const zx = zombie.x * TILE - camX;
           const zy = zombie.y * TILE - camY;
-          ctx.fillStyle = "#43693c";
-          ctx.fillRect(zx + 6, zy + 3, 20, 15);
-          ctx.fillStyle = "#283b26";
-          ctx.fillRect(zx + 9, zy + 8, 4, 4);
-          ctx.fillRect(zx + 20, zy + 8, 4, 4);
-          ctx.fillStyle = "#526d77";
-          ctx.fillRect(zx + 5, zy + 18, 22, 9);
-          ctx.fillStyle = "#37424d";
-          ctx.fillRect(zx + 7, zy + 27, 7, 5);
-          ctx.fillRect(zx + 19, zy + 27, 7, 5);
+          if (zombie.kind === "red" && redMonsterImageRef.current?.complete) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(redMonsterImageRef.current, zx - 5, zy - 32, 43, 64);
+            ctx.restore();
+          } else {
+            ctx.fillStyle = zombie.kind === "red" ? "#b51f22" : "#43693c";
+            ctx.fillRect(zx + 6, zy + 3, 20, 15);
+            ctx.fillStyle = "#283b26";
+            ctx.fillRect(zx + 9, zy + 8, 4, 4);
+            ctx.fillRect(zx + 20, zy + 8, 4, 4);
+            ctx.fillStyle = zombie.kind === "red" ? "#741317" : "#526d77";
+            ctx.fillRect(zx + 5, zy + 18, 22, 9);
+            ctx.fillStyle = "#37424d";
+            ctx.fillRect(zx + 7, zy + 27, 7, 5);
+            ctx.fillRect(zx + 19, zy + 27, 7, 5);
+          }
           ctx.fillStyle = "#b9433d";
-          ctx.fillRect(zx + 4, zy - 4, Math.max(0, zombie.hp) * 8, 3);
+          ctx.fillRect(
+            zx + 4,
+            zombie.kind === "red" ? zy - 36 : zy - 4,
+            Math.max(0, zombie.hp) * (zombie.kind === "red" ? 1.5 : 8),
+            3,
+          );
         }
         if (crossKills > 0) {
           zombiesRef.current = zombiesRef.current.filter((zombie) => zombie.hp > 0);
@@ -493,6 +744,32 @@ export default function Home() {
         ctx.strokeRect(hx + 70, hy - 34, 18, 16);
       }
 
+      if (placingHouse && houseGhostRef.current) {
+        const ghost = houseGhostRef.current;
+        const ghostX = ghost.x * TILE - camX;
+        const ghostY = ghost.y * TILE - camY;
+        const validGround = [0, 1, 2].every((dx) => {
+          const ground = worldRef.current[ghost.y + 1]?.[ghost.x + dx];
+          return ground !== undefined && ground !== 0 && ground !== 11 && ground !== 12 &&
+            !placedBlocksRef.current.has(`${ghost.x + dx},${ghost.y + 1}`);
+        });
+        ctx.save();
+        ctx.globalAlpha = 0.48;
+        ctx.fillStyle = validGround ? "#bfe9c8" : "#ef7770";
+        ctx.fillRect(ghostX, ghostY - 58, 96, 86);
+        ctx.strokeStyle = validGround ? "#e9ffd9" : "#ffb0aa";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(ghostX - 10, ghostY - 55);
+        ctx.lineTo(ghostX + 48, ghostY - 96);
+        ctx.lineTo(ghostX + 106, ghostY - 55);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.strokeRect(ghostX, ghostY - 58, 96, 86);
+        ctx.restore();
+      }
+
       for (const machine of repellersRef.current) {
         const machineX = machine.x * TILE - camX;
         const machineY = machine.y * TILE - camY;
@@ -518,6 +795,20 @@ export default function Home() {
         ctx.stroke();
         ctx.fillStyle = "#202d29";
         ctx.fillRect(machineX + 2, machineY, 28, 6);
+      }
+
+      for (const bucket of bucketPickupsRef.current) {
+        const bucketX = bucket.x * TILE - camX;
+        const bucketY = bucket.y * TILE - camY;
+        ctx.fillStyle = "#cbd0cd";
+        ctx.fillRect(bucketX + 8, bucketY + 10, 18, 18);
+        ctx.fillStyle = "#58615d";
+        ctx.fillRect(bucketX + 11, bucketY + 13, 12, 12);
+        ctx.strokeStyle = "#e5e9e6";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bucketX + 17, bucketY + 11, 10, Math.PI, Math.PI * 2);
+        ctx.stroke();
       }
 
       const revealedCross = secretCrossRevealRef.current;
@@ -593,7 +884,19 @@ export default function Home() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [day, weapon, insideHouse, gameOver]);
+  }, [started, day, weapon, insideHouse, gameOver, placingHouse]);
+
+  const previewHouse = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!placingHouse || e.pointerType === "touch") {
+      houseGhostRef.current = null;
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    houseGhostRef.current = {
+      x: Math.floor((e.clientX - rect.left + cameraRef.current.x) / TILE),
+      y: Math.floor((e.clientY - rect.top + cameraRef.current.y) / TILE),
+    };
+  };
 
   const interact = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (gameOver) return;
@@ -605,6 +908,27 @@ export default function Home() {
     const camY = Math.round(cameraRef.current.y);
     const x = Math.floor((e.clientX - r.left + camX) / TILE);
     const y = Math.floor((e.clientY - r.top + camY) / TILE);
+    if (bucketOwned && bucketMode) {
+      if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > 5 || !worldRef.current[y]) {
+        setToast("양동이를 쓰기에는 너무 멀어요");
+        return;
+      }
+      const target = worldRef.current[y][x];
+      if (bucketContent === "empty" && (target === 11 || target === 12)) {
+        worldRef.current[y][x] = 0;
+        setBucketContent(target === 11 ? "water" : "lava");
+        setToast(target === 11 ? "양동이에 물을 담았어요" : "양동이에 라바를 담았어요");
+        return;
+      }
+      if (bucketContent !== "empty" && target === 0) {
+        worldRef.current[y][x] = bucketContent === "water" ? 11 : 12;
+        setToast(bucketContent === "water" ? "물을 부었어요" : "라바를 부었어요");
+        setBucketContent("empty");
+        return;
+      }
+      setToast(bucketContent === "empty" ? "물이나 라바를 클릭하세요" : "비어 있는 곳에 부어야 해요");
+      return;
+    }
     if (aimingCannon && worldRef.current[y]) {
       if ((inventoryRef.current[9] || 0) < 1) {
         setAimingCannon(false);
@@ -635,6 +959,10 @@ export default function Home() {
         setToast("맨손은 위험해요. 도끼나 검을 장착하세요");
         return;
       }
+      if (weapon === "cross" && zombieTarget.kind === "red") {
+        setToast("붉은 몬스터에게는 십자가가 통하지 않아요!");
+        return;
+      }
       zombieTarget.hp -= weapon === "cross" ? 999 : weapon === "sword" ? 3 : 2;
       if (zombieTarget.hp <= 0) {
         zombiesRef.current = zombiesRef.current.filter((z) => z.id !== zombieTarget.id);
@@ -654,6 +982,10 @@ export default function Home() {
     }
     const mined = worldRef.current[y][x];
     if (mined) {
+      if (mined === 11 || mined === 12) {
+        setToast(mined === 11 ? "물이 고여 있어요" : "라바는 너무 뜨거워요!");
+        return;
+      }
       if (mined === 8) {
         if (weapon === "diamondAxe") {
           worldRef.current[y][x] = 0;
@@ -701,6 +1033,7 @@ export default function Home() {
       window.setTimeout(() => {
         if (worldRef.current[y]?.[x] === mined) {
           worldRef.current[y][x] = 0;
+          placedBlocksRef.current.delete(`${x},${y}`);
           const player = playerRef.current;
           const feetRow = Math.floor(player.y + 0.95);
           const leftFoot = Math.floor(player.x + 0.2);
@@ -736,7 +1069,10 @@ export default function Home() {
       if (placingHouse) {
         const flat = [0, 1, 2].every((dx) =>
           [0, 1, 2].every((dy) => worldRef.current[y - dy]?.[x + dx] === 0) &&
-          Boolean(worldRef.current[y + 1]?.[x + dx])
+          Boolean(worldRef.current[y + 1]?.[x + dx]) &&
+          worldRef.current[y + 1]?.[x + dx] !== 11 &&
+          worldRef.current[y + 1]?.[x + dx] !== 12 &&
+          !placedBlocksRef.current.has(`${x + dx},${y + 1}`)
         );
         if (!flat) {
           setToast("가로 3 × 세로 3의 빈 공간과 평평한 바닥이 필요해요");
@@ -751,6 +1087,7 @@ export default function Home() {
         setInventory({ ...inventoryRef.current });
         housesRef.current.push({ x, y });
         setPlacingHouse(false);
+        houseGhostRef.current = null;
         setToast("첫 번째 집 완성! 클릭하면 휴식해요");
         return;
       }
@@ -759,6 +1096,7 @@ export default function Home() {
         return;
       }
       worldRef.current[y][x] = selectedRef.current;
+      placedBlocksRef.current.add(`${x},${y}`);
       inventoryRef.current[selectedRef.current]--;
       setInventory({ ...inventoryRef.current });
       setToast(`${BLOCKS[selectedRef.current - 1].name} 블록 설치`);
@@ -823,29 +1161,49 @@ export default function Home() {
         </div>
         <div className="actions">
           <span className="time-lock">{day ? "☀ 낮" : "☾ 밤"} · 자동</span>
+          <button className={musicEnabled ? "music-toggle active" : "music-toggle"} onClick={() => {
+            ensureMusicContext();
+            setMusicEnabled((value) => {
+              if (value) stopActiveMusic();
+              return !value;
+            });
+          }}>{musicEnabled ? "♪ 음악 켜짐" : "♪ 음악 꺼짐"}</button>
           <button onClick={reset}>↻ 새 세계</button>
         </div>
       </header>
 
       <section className={`game-shell ${started ? "is-started" : "is-welcome"} ${introCaption ? "intro-active" : ""}`}>
-        <canvas ref={canvasRef} onPointerDown={interact} aria-label="블록크래프트 게임 화면" />
+        <canvas
+          ref={canvasRef}
+          onPointerDown={interact}
+          onPointerMove={previewHouse}
+          onPointerLeave={() => { houseGhostRef.current = null; }}
+          aria-label="블록크래프트 게임 화면"
+        />
         {damageFlash > 0 && <div key={damageFlash} className="damage-flash" aria-hidden="true" />}
         {insideHouse && (
           <section className="house-interior">
             <div className="interior-window"><span className={day ? "window-day" : "window-night"}>{day ? "☀" : `☾  좀비 ${zombieCount}`}</span></div>
             <div className="interior-beam" />
-            <div className="interior-bed"><span /></div>
+            <div className={`interior-bed ${sleeping ? "is-sleeping" : ""}`}>
+              <span />
+              {sleeping && <div className="sleeping-player"><i /><b /><em>z Z</em></div>}
+            </div>
             <div className="interior-chest">▤</div>
             <div className="interior-fire">♨</div>
             <div className="safe-card"><small>안전한 집 안</small><h2>{day ? "편안한 아침이에요" : "밖에 좀비가 돌아다녀요"}</h2><p>집 안에서는 공격받지 않고 생명과 허기가 회복됩니다.</p></div>
-            <button className="leave-house" onClick={() => { setInsideHouse(false); setToast("집 밖으로 나왔어요"); }}>문 열고 나가기 →</button>
+            <button className={`sleep-button ${sleeping ? "is-sleeping" : ""}`} onClick={() => {
+              setSleeping((value) => !value);
+              setToast(sleeping ? "잠에서 깨어났어요" : "포근하게 자는 동안 HP가 회복돼요");
+            }}>{sleeping ? "일어나기" : "침대에서 자기"} <b>{sleeping ? "☀" : "Zzz"}</b></button>
+            <button className="leave-house" onClick={() => { setSleeping(false); setInsideHouse(false); setToast("집 밖으로 나왔어요"); }}>문 열고 나가기 →</button>
           </section>
         )}
         {gameOver && (
           <section className="game-over">
             <span>☠</span>
             <small>생존 실패</small>
-            <h2>좀비에게 잡혔어요</h2>
+            <h2>{gameOverReason === "lava" ? "라바에 빠졌어요" : "좀비에게 잡혔어요"}</h2>
             <p>{days}일 동안 생존 · 코인 {coins}개 수집</p>
             <button onClick={reset}>새 세계에서 다시 시작 <b>→</b></button>
           </section>
@@ -882,9 +1240,42 @@ export default function Home() {
             <div><i key={`${mining.name}-${mining.ms}`} style={{ animationDuration: `${mining.ms}ms` }} /></div>
           </div>
         )}
-        {placingHouse && <div className="placement-hint house-hint">⌂ 집 배치 모드 · 가로 3칸의 평평한 땅을 클릭하세요</div>}
+        {placingHouse && (
+          <div className="placement-hint house-hint">
+            <span>⌂ 투명 집을 클릭하면 바로 건설돼요</span>
+            <div className="house-materials">
+              <small>필요 재료</small>
+              <b className={(inventory[4] || 0) >= 8 ? "enough" : "missing"}>나무 {inventory[4] || 0}/8</b>
+              <b className={(inventory[3] || 0) >= 6 ? "enough" : "missing"}>돌 {inventory[3] || 0}/6</b>
+            </div>
+          </div>
+        )}
+        {placingHouse && (
+          <button className="house-mode-off" onClick={() => {
+            setPlacingHouse(false);
+            houseGhostRef.current = null;
+            setToast("집 배치 모드를 껐어요");
+          }}>× 집 모드 끄기</button>
+        )}
         {placingRepeller && <div className="placement-hint repeller-hint">◉ 퇴치기 배치 모드 · 단단한 바닥 위를 클릭하세요</div>}
         {aimingCannon && <div className="placement-hint cannon-hint">● 대포 조준 중 · 폭파할 지점을 클릭하세요</div>}
+        {bucketOwned && (
+          <div className="bucket-actions">
+            <button className={`bucket-tool ${bucketMode ? "active" : ""}`} onClick={() => setBucketMode((value) => !value)}>
+              <span>{bucketContent === "water" ? "💧" : bucketContent === "lava" ? "◆" : "▱"}</span>
+              <b>양동이</b>
+              <small>{bucketContent === "water" ? "물 가득" : bucketContent === "lava" ? "라바 가득" : "비어 있음"}</small>
+            </button>
+            {bucketContent === "water" && (
+              <button className="drink-water" onClick={() => {
+                setHealth((value) => Math.min(10, value + 3));
+                setBucketContent("empty");
+                setBucketMode(false);
+                setToast("시원한 물을 마셔서 하트 3개를 회복했어요");
+              }}>물 마시기 <b>♥ +3</b></button>
+            )}
+          </div>
+        )}
         {cannon && (
           <button className="cannon-fire" onClick={() => {
             if ((inventory[9] || 0) < 1) return setToast("포탄을 먼저 찾아야 해요");
@@ -894,9 +1285,13 @@ export default function Home() {
             <span>◉</span><b>대포 발사</b><small>포탄 {inventory[9] || 0}</small>
           </button>
         )}
-        {days >= 2 && !housesRef.current.length && !houseTutorial && !placingHouse && inventory[4] >= 8 && inventory[3] >= 6 && (
-          <button className="house-unlock" onClick={() => setHouseTutorial(true)}>
-            <span>새 건축 해금</span><b>⌂ 집 짓기</b><small>나무와 돌이 충분해요 →</small>
+        {days >= 2 && !housesRef.current.length && !houseTutorial && !placingHouse && (
+          <button className="house-unlock" onClick={() => {
+            setHouseTutorial(false);
+            setPlacingHouse(true);
+            setToast("투명 집을 원하는 땅에 놓고 클릭하세요");
+          }}>
+            <span>2일차 건축 해금</span><b>⌂ 집 짓기</b><small>필요 재료를 확인하세요 →</small>
           </button>
         )}
         {houseTutorial && (
